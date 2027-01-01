@@ -1,4 +1,5 @@
 """Configuración, fechas y ejecución de DDL compartidas por todas las capas."""
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -29,5 +30,6 @@ def ddl_statements(catalog: str) -> list[str]:
     statements = []
     for path in sorted((ROOT / "sql" / "ddl").glob("*.sql")):
         text = path.read_text().replace("${catalog}", catalog)
-        statements += [s.strip() for s in text.split(";") if s.strip()]
+        # Solo separa en los ";" de fin de línea: los comentarios pueden contener otros.
+        statements += [s.strip() for s in re.split(r";\s*$", text, flags=re.M) if s.strip()]
     return statements
