@@ -1,6 +1,6 @@
 # Spec: observabilidad de detecciones de fuego en LATAM
 
-Estado: borrador. Vocabulario en `GLOSSARY.md`; decisiones en `docs/adr`.
+Estado: aprobado. Vocabulario en `GLOSSARY.md`; decisiones en `docs/adr`.
 
 ## Problem Statement
 
