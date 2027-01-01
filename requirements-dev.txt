@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest>=8
+pyspark>=3.5,<4

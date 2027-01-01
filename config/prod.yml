@@ -1,0 +1,10 @@
+# Alcance completo: toda LATAM.
+catalog: latam_wildfire
+bbox: [-118.5, -56.0, -28.0, 33.0]  # oeste, sur, este, norte
+countries: null                      # null = todos los de la referencia geográfica
+backfill_start: 2025-01-01
+base_year: 2025
+reload_days: 5
+weather_lag_days: 5
+weather_daily_call_budget: 9000
+min_base_detections_for_pct: 50
