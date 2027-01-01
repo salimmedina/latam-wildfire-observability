@@ -32,6 +32,9 @@ _Avoid_: Riesgo, predicción
 Un lugar que genera detecciones de forma persistente sin ser un fuego de vegetación, como un volcán o una planta industrial.
 _Avoid_: Falso positivo, ruido
 
+**Detección ambigua**:
+Una detección que puede no ser un fuego, por ejemplo un reflejo del sol, sin evidencia suficiente para descartarla. Se cuenta y se señala.
+
 **Detección provisional**:
 Una detección publicada casi en tiempo real que la NASA todavía no ha reemplazado por su versión de calidad científica.
 _Avoid_: NRT, preliminar

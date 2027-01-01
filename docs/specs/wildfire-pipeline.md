@@ -82,4 +82,5 @@ Un pipeline diario en Databricks Free Edition que descarga detecciones de NASA F
 - El último trimestre de 2026 es provisional y puede cambiar cuando la NASA publique SP.
 - El backfill de clima tarda unos 4 días por la cuota gratuita; el de fuego no tiene esa espera.
 - Una fuente estática nueva solo se reconoce cuando llega su SP, unos meses después.
+- **Antofagasta (Chile) es ambigua:** sus detecciones se cuentan, pero el dashboard debe señalarlas con una nota. En 2025-2026, el 93 % de las no estáticas fue de día (70 % en el resto de Chile) y varias se repiten en los mismos puntos entre enero-marzo y en octubre. Parecen reflejos del sol, sin confirmar. No se filtran para no borrar fuegos reales.
 - Un punto climático cada 100.000 km² es una aproximación gruesa en divisiones muy grandes.
