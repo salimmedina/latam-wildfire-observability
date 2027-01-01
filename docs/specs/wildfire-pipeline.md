@@ -1,86 +1,105 @@
-# Spec: observabilidad de detecciones de fuego en LATAM
+# Spec: observabilidad de detecciones de fuego en Chile
 
-Estado: aprobado. Vocabulario en `GLOSSARY.md`; decisiones en `docs/adr`.
+Estado: aprobado (versión 2). Reemplaza el diseño inicial para toda LATAM. Vocabulario en `GLOSSARY.md`; decisiones en `docs/adr`.
 
 ## Problem Statement
 
-Quiero saber cómo evoluciona la actividad de fuego en LATAM y si un año va mejor o peor que otro, pero los datos de la NASA son píxeles sueltos, mezclan volcanes e industria, cambian de calidad con los meses y no dicen en qué país o división están. Comparar 2025 con 2026 a mano es lento y fácil de hacer mal, y no muestra si las condiciones climáticas fueron distintas.
+Quiero saber si un año lleva más o menos actividad de fuego que otro en Chile, pero los datos de la NASA son píxeles sueltos, mezclan volcanes e industria, cambian de calidad con los meses y no dicen en qué división están. Además, quiero un proyecto que demuestre buenas prácticas de ingeniería de datos y que sea fácil de leer de principio a fin.
 
 ## Solution
 
-Un pipeline diario en Databricks Free Edition que descarga detecciones de NASA FIRMS y clima de Open-Meteo, los refina en bronze, silver y gold, y alimenta un dashboard con mapa, avance contra el año base, ranking y contexto climático. Cubre 2025 y 2026 completos y sigue con 2027, comparando siempre a la misma fecha.
+Un pipeline diario en Databricks Free Edition con un flujo lineal: Python solo descarga a landing y SQL hace el resto. Cubre 2025, 2026 y 2027 en curso, y alimenta un dashboard con mapa, avance contra el año base, ranking y contexto climático. Empieza con Chile; crecer a LATAM dependerá del resultado.
+
+```
+APIs ─Python→ landing (JSON) ─COPY INTO→ bronze ─MERGE→ silver ─CTAS→ gold (OBT) → dashboard
+```
 
 ## User Stories
 
-1. Como analista, quiero ver las detecciones acumuladas de cada año a la misma fecha, para saber cómo avanza respecto del año base.
-2. Como analista, quiero la diferencia absoluta y porcentual contra el año base, para dimensionar el cambio.
-3. Como analista, quiero que se omita el porcentaje cuando la base es muy pequeña, para no sacar conclusiones engañosas.
-4. Como analista, quiero cambiar el año base por configuración, para comparar contra otros años.
-5. Como analista, quiero que el 29 de febrero se compare con el 28 si el año base no es bisiesto, para no perder ese día.
-6. Como analista, quiero un total de LATAM además de cada país, para tener la visión regional.
-7. Como analista, quiero un ranking de países y divisiones, para encontrar dónde se concentra la actividad.
-8. Como analista, quiero la densidad de detecciones por superficie, para comparar divisiones de distinto tamaño.
-9. Como analista, quiero un mapa de detecciones, para ver su distribución.
-10. Como analista, quiero la potencia radiativa (FRP), para distinguir cantidad de intensidad.
-11. Como analista, quiero la proporción de detecciones nocturnas, para describir el comportamiento del fuego.
-12. Como analista, quiero el clima mensual junto a las detecciones, para ver si un año fue más seco, cálido o ventoso.
-13. Como analista, quiero que el clima se presente como asociación, para no confundirlo con una causa.
-14. Como analista, quiero que se señalen los días provisionales, para saber qué cifras pueden cambiar.
-15. Como analista, quiero que se excluyan volcanes e industria con el mismo criterio en todos los años, para que la comparación sea justa.
-16. Como analista, quiero que se descarte la confianza baja en todos los años, para reducir ruido sin sesgo.
-17. Como analista, quiero que las métricas digan "detecciones" y no "incendios", para no sobreinterpretarlas.
-18. Como analista, quiero que se incluyan los días con cero detecciones, para que los promedios y las curvas sean correctos.
-19. Como analista, quiero que solo se cuenten detecciones dentro de LATAM, para no sumar las de EE. UU. u otros vecinos.
-20. Como responsable del pipeline, quiero una carga diaria automática, para no ejecutarla a mano.
-21. Como responsable, quiero que cada corrida recargue los últimos días, para que una caída corta se corrija sola.
-22. Como responsable, quiero que los datos científicos reemplacen a los provisionales por día completo, para no mezclar versiones.
-23. Como responsable, quiero que una corrida interrumpida continúe donde quedó, para no repetir descargas.
-24. Como responsable, quiero que el backfill de clima respete la cuota diaria, para no ser bloqueado.
-25. Como responsable, quiero que un fallo del clima no frene las detecciones, para mantener al día lo principal.
-26. Como responsable, quiero que los controles de calidad detengan gold si faltan días o hay duplicados, para no mostrar una caída falsa.
-27. Como responsable, quiero un email cuando falla el job, para enterarme a tiempo.
-28. Como responsable, quiero conservar los datos originales, para reconstruir las demás capas sin volver a descargar.
-29. Como responsable, quiero un entorno reducido de Chile, para probar cambios gastando poca cuota.
-30. Como desarrollador, quiero crear catálogo, esquemas, volumes y tablas con un DDL repetible, para reproducir el entorno.
-31. Como desarrollador, quiero que la clave de FIRMS viva en un secreto y nunca aparezca en logs, para no exponerla.
-32. Como desarrollador, quiero la lógica fuera de los notebooks, para poder testearla.
-33. Como desarrollador, quiero que los tests corran en cada PR, para detectar regresiones antes de mergear.
-34. Como desarrollador, quiero conservar el satélite en cada detección, para agregar otros más adelante.
+1. Como analista, quiero ver las detecciones acumuladas de cada año a la misma fecha, para conocer su avance.
+2. Como analista, quiero la diferencia absoluta y porcentual contra el año base, sin porcentaje cuando la base es menor que 50, para dimensionar el cambio sin engañarme.
+3. Como analista, quiero un ranking de divisiones y su densidad por superficie, para encontrar dónde se concentra la actividad.
+4. Como analista, quiero un mapa de detecciones, para ver su distribución.
+5. Como analista, quiero la potencia radiativa (FRP) y la proporción nocturna, para distinguir cantidad de intensidad.
+6. Como analista, quiero el clima junto a las detecciones, presentado como asociación, para no confundirlo con una causa.
+7. Como analista, quiero que se señalen los días provisionales y las detecciones ambiguas, para saber qué cifras tomar con cuidado.
+8. Como analista, quiero los mismos filtros en todos los años, para que la comparación sea justa.
+9. Como analista, quiero que se incluyan los días con cero detecciones, para que las curvas sean correctas.
+10. Como analista, quiero que las métricas digan "detecciones" y no "incendios", para no sobreinterpretarlas.
+11. Como responsable, quiero conservar en landing lo que entregó cada API, para reconstruir todo sin volver a descargar.
+12. Como responsable, quiero saber de qué archivo y de qué momento viene cada fila de bronze, para poder rastrearla.
+13. Como responsable, quiero repetir cualquier paso sin duplicar ni perder datos, para recuperarme de un fallo sin miedo.
+14. Como responsable, quiero que una corrida interrumpida continúe donde quedó, para no repetir descargas.
+15. Como responsable, quiero que un fallo del clima no frene las detecciones, para mantener al día lo principal.
+16. Como responsable, quiero que los controles de calidad detengan gold, para no mostrar una caída falsa.
+17. Como responsable, quiero una carga diaria automática y un email si falla, para no vigilarla a mano.
+18. Como desarrollador, quiero que cada capa herede las columnas de la anterior, para no mantener esquemas a mano.
+19. Como desarrollador, quiero que la clave de FIRMS viva en un secreto y no aparezca en archivos ni logs, para no exponerla.
+20. Como desarrollador, quiero que los tests corran en cada PR, para detectar regresiones.
 
 ## Implementation Decisions
 
-- **Plataforma:** Databricks Free Edition, serverless y uso no comercial. Ambas APIs son accesibles desde el workspace.
-- **Entornos:** dos catálogos con los mismos esquemas bronze, silver y gold: `latam_wildfire` (completo) y `latam_wildfire_chile` (pruebas).
-- **Contrato:** el DDL define las tablas; toda escritura se ajusta a él y falla si las columnas no coinciden.
-- **Fuente de fuego:** solo VIIRS NOAA-20 (ADR 0001), en peticiones de hasta 5 días para toda la región.
-- **Producto vigente:** por día, SP sobre NRT y luego el lote más reciente. Un registro de ingesta guarda cada día pedido, incluso vacío.
-- **Bronze** solo agrega filas y además deja el CSV en un volume. **Silver** descarta confianza baja, duplicados y lo externo a LATAM, y procesa solo los días cuyo lote cambió.
-- **Fuentes estáticas:** máscara de celdas de 0,01° derivada de las detecciones SP clasificadas como volcán u otra fuente fija, aplicada por igual a SP y NRT. Silver marca y gold excluye.
-- **Geografía:** 563 divisiones de 39 países y territorios (Natural Earth), simplificadas y versionadas en el repo.
-- **Clima:** ERA5 diario en UTC, con unos 5 días de retraso. 674 puntos climáticos: uno por división y uno más por cada 100.000 km². Se promedian por división.
-- **Cálculo:** pandas para APIs y asignación geográfica; Spark para transformaciones y Delta.
-- **Avance:** acumulado desde el 1 de enero. Un acumulado es provisional desde su primer día provisional. Un año cuyos datos no empiezan el 1 de enero no se muestra.
-- **Orquestación:** job diario a las 09:00 de Chile: bronze de fuego y clima en paralelo, silver, controles de calidad y gold, con reintentos y aviso por email.
+- **Plataforma:** Databricks Free Edition, serverless y uso no comercial.
+- **Entorno:** un solo catálogo, `latam_wildfire`, con esquemas `bronze`, `silver` y `gold`, y una sola configuración. Solo se carga Chile.
+- **Fuentes:** VIIRS NOAA-20 de FIRMS (ADR 0001) y clima diario ERA5 de Open-Meteo, con día UTC en ambos.
+
+### Landing
+
+- Python solo llama a las APIs y escribe archivos JSON en un volume. No limpia ni calcula.
+- **FIRMS:** una línea por detección. La API entrega CSV; se pasa a JSON con los valores como texto, sin cambiarlos.
+- **Open-Meteo:** una línea por punto climático, con la respuesta original más el identificador del punto. Las siete variables se piden ya calculadas por día.
+- **Registro de extracciones:** al terminar cada descarga se escribe una línea con fuente, producto, fechas, cantidad de filas y archivo. Permite distinguir un día vacío de uno no descargado y saber qué falta pedir.
+- **Divisiones:** la referencia geográfica versionada en el repo, con sus puntos climáticos, también pasa por landing.
+- Los archivos no se sobrescriben. Una recarga crea otro archivo.
+
+### Bronze
+
+- `COPY INTO` desde landing, con `SELECT *` más `ingested_at` y `source_file`. Omite los archivos ya cargados y solo agrega filas.
+- Tablas: detecciones, clima, extracciones y divisiones.
+
+### Silver
+
+- `MERGE` con todo lo vigente de bronze: inserta, actualiza y borra lo que dejó de ser vigente. Las columnas se heredan y solo se nombran las que cambian de tipo o de nombre.
+- **Detecciones:** una fila por detección. Por cada día vale SP sobre NRT y luego la extracción más reciente, siempre el día completo. Se descartan confianza baja, duplicados y lo externo a Chile.
+- **División:** se asigna en SQL con las funciones geoespaciales de Databricks.
+- **Fuentes estáticas:** celdas de 0,01° con alguna detección SP vigente de tipo 1 o 2. Se aplican igual a SP y NRT. Silver las marca y gold las excluye.
+- **Clima:** una fila por punto climático y día.
+
+### Gold
+
+- Una sola tabla ancha (ADR 0002), `gold.wildfire_daily`, con una fila por día y división, incluidos los días con cero detecciones. Se reemplaza completa con `CREATE OR REPLACE TABLE ... AS SELECT`.
+- Contiene fecha, año, división y superficie; detecciones, detecciones nocturnas, FRP total y máxima; clima promediado entre los puntos de la división; y si el día es provisional.
+- El avance y los rankings son consultas sobre esa tabla. El 29 de febrero se compara con el 28 si el año base no es bisiesto. Un acumulado es provisional desde su primer día provisional.
+- El mapa usa silver, porque necesita cada punto.
+
+### Calidad y orquestación
+
+- Antes de gold se comprueba: que no falten días, que silver coincida con las extracciones vigentes, que no haya duplicados y que fechas, coordenadas, división, FRP y día/noche sean válidos. Si algo falla, gold no cambia. El retraso del clima solo se informa.
+- Job diario a las 09:00 de Chile con reintentos y email. Se recargan los últimos 5 días de detecciones. Las ramas de fuego y clima son independientes: gold se actualiza aunque falle el clima.
+
+### Buenas prácticas que se demuestran
+
+- **Idempotencia:** `COPY INTO`, `MERGE` y `CREATE OR REPLACE`.
+- **ACID:** cada sentencia de Delta se aplica completa o no se aplica. La garantía es por tabla, no para todo el pipeline.
+- **Trazabilidad e historial:** origen de cada fila, archivos originales y versiones de Delta.
 
 ## Testing Decisions
 
-- Un buen test comprueba resultados observables (filas, valores, errores), no la implementación. Ninguno usa la red.
-- **Entrada:** la frontera HTTP, con respuestas simuladas de FIRMS y Open-Meteo.
-- **Salida:** los DataFrames de silver y gold, con Spark local y casos calculados a mano.
-- **Integración:** ejecución real en `latam_wildfire_chile`, que cubre lo que Spark local no reproduce: notebooks, MERGE, reemplazo por día y permisos.
-- **Módulos cubiertos:** ingesta, silver, geografía, clima, gold, planificación de días y DDL. Los tests existentes de cada uno sirven de referencia.
+- Un buen test comprueba resultados observables, no la implementación.
+- **Python:** pytest sin red, con respuestas simuladas: archivos escritos, días pendientes, errores y clave nunca expuesta.
+- **SQL:** se prueba en Databricks, porque Spark local no reproduce `COPY INTO` ni todas las funciones usadas. Incluye repetir cada paso y comprobar que nada cambia. El CI solo cubre Python.
+- **Comparación con la versión anterior:** para 2025-2026 dio 18.051 y 19.651 detecciones no estáticas. Toda diferencia debe explicarse antes de borrar `latam_wildfire_chile`.
 
 ## Out of Scope
 
-- Eventos de fuego (agrupar detecciones), índice de riesgo y predicción con ML.
-- Superficie quemada y otros satélites.
-- Alertas en tiempo real y uso comercial.
-- Causalidad entre clima y fuego.
+- El resto de LATAM, hasta evaluar el resultado con Chile.
+- Eventos de fuego, índice de riesgo, ML, superficie quemada y otros satélites.
+- Alertas en tiempo real, uso comercial y causalidad entre clima y fuego.
 
 ## Further Notes
 
-- El último trimestre de 2026 es provisional y puede cambiar cuando la NASA publique SP.
-- El backfill de clima tarda unos 4 días por la cuota gratuita; el de fuego no tiene esa espera.
-- Una fuente estática nueva solo se reconoce cuando llega su SP, unos meses después.
-- **Antofagasta (Chile) es ambigua:** sus detecciones se cuentan, pero el dashboard debe señalarlas con una nota. En 2025-2026, el 93 % de las no estáticas fue de día (70 % en el resto de Chile) y varias se repiten en los mismos puntos entre enero-marzo y en octubre. Parecen reflejos del sol, sin confirmar. No se filtran para no borrar fuegos reales.
-- Un punto climático cada 100.000 km² es una aproximación gruesa en divisiones muy grandes.
+- El último trimestre de 2026 es provisional y puede cambiar cuando la NASA publique SP. Una fuente estática nueva solo se reconoce cuando llega su SP.
+- **Antofagasta es ambigua:** sus detecciones se cuentan, pero el dashboard debe señalarlas con una nota. En 2025-2026, el 93 % de las no estáticas fue de día (70 % en el resto de Chile) y varias se repiten en los mismos puntos entre enero-marzo y en octubre. Parecen reflejos del sol, sin confirmar. No se filtran para no borrar fuegos reales.
+- El backfill de clima son unas 1.000 llamadas, dentro de la cuota de un día.
+- Al crecer a LATAM habrá que revisar la reconstrucción completa de silver y gold, la cuota del clima y las divisiones.
+- Se eliminan el notebook de exploración, los documentos vacíos y los módulos que este diseño reemplaza.
