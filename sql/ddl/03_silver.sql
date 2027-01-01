@@ -22,5 +22,6 @@ CREATE TABLE IF NOT EXISTS ${catalog}.silver.fire_detections (
 CREATE TABLE IF NOT EXISTS ${catalog}.silver.weather_daily (
   point_id STRING, division_id STRING, weather_date DATE,
   temperature_max_c DOUBLE, precipitation_mm DOUBLE, wind_speed_max_kmh DOUBLE,
-  wind_gusts_max_kmh DOUBLE, et0_mm DOUBLE, relative_humidity_min_pct DOUBLE, vpd_max_kpa DOUBLE
+  wind_gusts_max_kmh DOUBLE, et0_mm DOUBLE, relative_humidity_min_pct DOUBLE, vpd_max_kpa DOUBLE,
+  source_ingested_at TIMESTAMP COMMENT 'Carga de bronze de la que proviene'
 ) COMMENT 'Clima diario ERA5 (día UTC) por punto climático';
