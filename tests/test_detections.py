@@ -3,6 +3,7 @@ import json
 import re
 import traceback
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,7 +71,9 @@ def _fake_get(calls: list[str], area_responses: list, availability: str | None =
 
 @pytest.fixture(autouse=True)
 def _no_retry_wait(monkeypatch):
-    monkeypatch.setitem(api_client.get.__kwdefaults__, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        api_client, "get", partial(api_client.get, sleep=lambda seconds: None)
+    )
 
 
 def _area_calls(calls: list[str]) -> list[str]:
