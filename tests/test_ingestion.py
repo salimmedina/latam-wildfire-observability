@@ -197,6 +197,21 @@ def test_fetch_detections_rejects_row_with_wrong_field_count(
         )
 
 
+def test_fetch_detections_ignores_blank_lines(monkeypatch):
+    row = ",".join(_source_df().iloc[0])
+    body = ",".join(SP_COLUMNS) + "\n" + row + "\n\n"
+    monkeypatch.setattr(
+        api_client, "get", lambda *a, **k: _response(body)
+    )
+    df = fetch_detections(
+        SECRET, PRODUCT_SP, BBOX, date(2025, 1, 1), date(2025, 1, 1)
+    )
+
+    assert len(df) == 1
+    assert df.loc[0, "latitude"] == "-33.44"
+    assert df.loc[0, "type"] == "1"
+
+
 def test_plan_requests_prefers_sp_and_splits_boundary_and_chunks():
     availability = {
         PRODUCT_SP: (date(2025, 1, 1), date(2025, 1, 3)),

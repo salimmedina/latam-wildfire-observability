@@ -124,6 +124,8 @@ def fetch_detections(
         if header != expected:
             raise ApiError(message)
         for row in reader:
+            if not row:
+                continue
             if len(row) != len(expected):
                 raise ApiError(message)
     except csv.Error:
