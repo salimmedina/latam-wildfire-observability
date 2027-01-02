@@ -21,3 +21,7 @@ Spec: `docs/specs/wildfire-pipeline.md`. Flujo de trabajo: `docs/agents/issue-tr
 ## Datos útiles
 
 Fuente estática: celda de 0,01° con alguna detección SP vigente de tipo 1 o 2. Para probar SP, NRT y una recarga bastan unos pocos días a ambos lados del 2026-10-01, cuando empieza NRT.
+
+## Comments
+
+- Del ticket 01: la asignación vieja en Python aceptaba también puntos a menos de 0,01° de la costa, salvo los que caían en tierra de otro país. Con `st_contains` solo, esas detecciones se pierden. Decidir aquí si se conserva esa tolerancia; si no, explicará parte de las diferencias del ticket 09. `data/latam_divisions.geojson` aún incluye `out_of_scope_land`, la tierra fuera de LATAM cercana al borde; si no se usa, se puede quitar junto con su generación.
