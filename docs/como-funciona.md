@@ -67,7 +67,7 @@ graph LR
 - **Silver** (pendiente) limpiará y ubicará: elegirá la versión buena de cada día y asignará la división. Se construirá con `MERGE`, la orden que inserta lo nuevo, actualiza lo que cambió y borra lo que dejó de valer.
 - **Gold** (pendiente) agregará: una sola tabla ancha, una fila por día y división, rehecha completa cada vez.
 
-Cada descarga de FIRMS deja dos cosas en landing: el archivo de detecciones y una línea del registro de extracciones. La referencia de divisiones sigue el mismo camino, pero no viene de una API: es un archivo del repo que Python copia a landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
+Cada descarga deja su línea en el registro de extracciones; el archivo de detecciones solo se escribe si la respuesta trajo filas. La referencia de divisiones sigue el mismo camino, pero no viene de una API: Python la transforma en una línea JSON por división, con sus puntos climáticos, y la escribe en landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
 
 ## 4. Qué está hecho y qué falta
 
@@ -105,7 +105,7 @@ Tres existen hoy. Las demás están en el plan.
 ### `bronze.extractions` — el registro de las descargas
 
 - **Qué guarda**: una fila por descarga: fuente, producto, fechas pedidas, cuántas filas trajo, a qué archivo y cuándo (`extracted_at`), más `ingested_at` y `source_file`.
-- **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions`; el mismo `COPY INTO` la sube a bronze.
+- **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions`; su propio `COPY INTO` la sube a bronze.
 - **Quién la usa**: Python relee estos registros (los archivos de landing, no la tabla) para calcular qué días faltan y no repetir descargas. Silver los usará para elegir la versión más reciente de cada día y para ignorar descargas incompletas: un archivo de detecciones sin registro es una descarga que no terminó. Los controles de calidad (ticket 08) comprobarán que silver coincida con las extracciones vigentes.
 - **Qué se rompería sin ella**: un día sin detecciones sería indistinguible de un día que nunca se pidió, no se sabría qué falta pedir, y con varias descargas de un mismo día no habría forma de saber cuál es la última. No guarda datos del proyecto: guarda la historia de las descargas, y sin esa historia el resto no se puede interpretar.
 
@@ -157,7 +157,7 @@ Terminada la descarga, Python escribe una línea en `landing/extractions`: fuent
 
 ### Bronze
 
-El notebook de carga ejecuta una sentencia por tabla: `COPY INTO` copia a `bronze.detections` los archivos de landing que aún no conoce y añade a cada fila `ingested_at` y `source_file`. Nada más: ni limpieza ni cálculos. La detección entra como texto, igual que venía.
+El notebook de carga ejecuta una carga por tabla: crea la tabla si no existe y `COPY INTO` copia a `bronze.detections` los archivos de landing que aún no conoce, añadiendo a cada fila `ingested_at` y `source_file`. Nada más: ni limpieza ni cálculos. La detección entra como texto, igual que venía.
 
 ### Por qué está tres veces
 
@@ -177,7 +177,7 @@ Aquí se ve para qué existe el registro. Las tres filas tienen su hora de carga
 
 Silver construirá una fila por detección vigente. Para el 28 de diciembre de 2026 solo hay NRT (la SP tarda meses), así que, de las extracciones que cubren el día completo, elegirá la más reciente: la tercera, pedida a las 02:36. De las tres copias de bronze sobrevive una; las otras dos no se borran, solo no se eligen.
 
-A esta detección le pasará lo siguiente: las columnas que lo necesiten cambiarán de tipo (la latitud dejará de ser texto); su confianza es alta, así que no se descarta; cae dentro de una división de Chile, así que tampoco (el rectángulo de descarga es más ancho que el país, y lo que cae en mar o en un vecino se descarta); y silver le asignará su división, `CL-LI`. Como viene de NRT, será provisional. ¿Es una fuente estática? Aún no se sabe: silver marcará las celdas que acumulen detecciones SP de tipo 1 o 2, y este punto todavía no tiene SP. Si resultara estática, quedará marcada, no borrada.
+A esta detección le pasará lo siguiente: las columnas que lo necesiten cambiarán de tipo (la latitud dejará de ser texto); su confianza es alta, así que no se descarta; cae dentro de una división de Chile, así que tampoco (el rectángulo de descarga es más ancho que el país, y lo que cae en mar o en un vecino se descarta); y silver le asignará su división, `CL-LI`. Como viene de NRT, será provisional. ¿Es una fuente estática? Aún no se sabe: silver marcará las celdas de 0,01° que tengan alguna detección SP de tipo 1 o 2 (volcán activo u otra fuente estática), y este punto todavía no tiene SP. Si resultara estática, quedará marcada, no borrada.
 
 ### Qué le pasará en gold (aún no existe)
 
@@ -187,11 +187,11 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 ## 7. Por qué se decidió así
 
-**¿Bronze limpia o transforma? Ni lo uno ni lo otro.** A cada fila solo se le añaden `ingested_at` y `source_file`. Los valores siguen tal cual, como texto, como los entregó la API. Si una regla de limpieza resulta equivocada, el original sigue ahí y silver se rehace sin volver a descargar nada. Además, cada capa tiene un único trabajo — landing guarda, bronze deja consultable, silver limpia, gold agrega — y las columnas se heredan solas: si FIRMS añade una columna mañana, bronze la absorbe sin que nadie mantenga un esquema.
+**¿Bronze limpia o transforma? Ni lo uno ni lo otro.** A cada fila solo se le añaden `ingested_at` y `source_file`. Los valores siguen tal cual, como texto, como los entregó la API. Si una regla de limpieza resulta equivocada, el original sigue ahí y silver se rehace sin volver a descargar nada. Además, cada capa tiene un único trabajo — landing guarda, bronze deja consultable, silver limpia, gold agrega — y las columnas se heredan solas: bronze absorbe las columnas del archivo de landing, y si FIRMS cambia las suyas, lo único que hay que actualizar es la lista esperada en el cliente Python.
 
-**Todo pasa por landing.** El archivo JSON es la evidencia de lo que entregó la API: con eso se reconstruye todo, sin volver a llamar. También uniformiza el camino: Python siempre escribe JSON y SQL siempre carga igual, venga la data de donde venga. Y separa responsabilidades: Python no conoce las tablas, así que si Databricks falla, la descarga ya está a salvo en el volume y la próxima corrida la carga.
+**Todo pasa por landing.** El archivo JSON es la evidencia de lo que entregó la API: con eso se reconstruye todo, sin volver a llamar. También uniformiza el camino: Python siempre escribe JSON y SQL siempre carga igual, venga la data de donde venga. Y separa responsabilidades: Python no conoce las tablas, así que si la carga SQL falla, la descarga ya está a salvo en el volume y la próxima corrida la carga.
 
-**Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de las 00:00 UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto.
+**Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de que ese día termine en UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto.
 
 **Primero los datos, después el registro.** El registro es el comprobante de una descarga terminada. Si se escribiera primero y la corrida se interrumpiera, quedaría un registro apuntando a datos que no existen. Como está hecho, una interrupción deja a lo sumo un archivo de detecciones sin registro: eso marca la descarga como incompleta, silver la ignorará y el día se volverá a pedir.
 
@@ -241,4 +241,4 @@ FROM latam_wildfire.bronze.divisions
 ORDER BY division_id;
 ```
 
-Si algún día conviven dos versiones de la referencia de divisiones, filtra por el `source_file` más reciente.
+Si algún día conviven dos versiones de la referencia de divisiones, quédate con el `source_file` del `ingested_at` más reciente: el nombre del archivo es un hash del contenido, no una fecha.
