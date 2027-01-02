@@ -18,7 +18,7 @@ def loaded_days(
     if not extractions.is_dir():
         return set()
     loaded: set[tuple[date, str]] = set()
-    for path in sorted(extractions.glob("*.json")):
+    for path in sorted(extractions.rglob("*.json")):
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -50,14 +50,15 @@ def save_extraction(
     end: date,
     rows: list[dict],
 ) -> Path:
-    """Escribe los datos en ``<landing>/<table>`` y después el registro de la extracción."""
+    """Escribe los datos en ``<landing>/<table>/<AAAA>/<MM>`` y después el registro de la extracción."""
     landing = Path(landing)
     moment = datetime.now(timezone.utc)
     moment_text = moment.strftime("%Y%m%dT%H%M%S%fZ")
     name = f"{product}_{start.isoformat()}_{end.isoformat()}_{moment_text}.json"
+    folder = Path(f"{start.year:04d}") / f"{start.month:02d}"
     file_path = None
     if rows:
-        file_path = write_json_lines(landing / table / name, rows)
+        file_path = write_json_lines(landing / table / folder / name, rows)
     record = {
         "source": source,
         "product": product,
@@ -67,4 +68,4 @@ def save_extraction(
         "file": str(file_path) if file_path is not None else None,
         "extracted_at": moment.isoformat(),
     }
-    return write_json_lines(landing / "extractions" / name, [record])
+    return write_json_lines(landing / "extractions" / folder / name, [record])
