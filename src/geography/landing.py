@@ -11,8 +11,11 @@ from src.utils.landing import write_json_lines
 
 def write_divisions(landing: str | Path, countries: list[str]) -> Path:
     """Escribe una línea por división de los países pedidos, con geometría y puntos."""
+    requested = list(countries)
     divisions = load_divisions()
-    divisions = divisions[divisions["country_code"].isin(countries)]
+    divisions = divisions[divisions["country_code"].isin(requested)]
+    if divisions.empty:
+        raise ValueError(f"No hay divisiones para los países pedidos: {requested}")
     divisions = divisions.sort_values("division_id", kind="stable")
     points = weather_points(divisions)
     points_by_division: dict[str, list[dict]] = {}
@@ -41,6 +44,7 @@ def write_divisions(landing: str | Path, countries: list[str]) -> Path:
                 "weather_points": points_by_division.get(division["division_id"], []),
             }
         )
+    # El hash usa la misma serialización que write_json_lines para el nombre del archivo.
     content = "".join(
         json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in rows
     )
