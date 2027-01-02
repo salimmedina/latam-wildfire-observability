@@ -28,3 +28,8 @@ Cifras de control, detecciones no estáticas:
 | Hasta el 30 de junio | 13.623 | 16.599 |
 
 Estáticas: 3.439 y 2.829. Ranking 2026: La Araucanía 4.943, Biobío 4.800, Ñuble 3.887, Maule 2.162, Antofagasta 733. Desde octubre de 2026 los datos son provisionales y pueden haber cambiado.
+
+## Comments
+
+- El año 2025 viene del archivo anual por país de FIRMS (`viirs-jpss1_2025_Chile.csv`), con producto SP y recortado a Chile; la API usa el rectángulo del bbox. Trae 25.195 filas, las mismas 15 columnas que SP y `satellite` N20; del 1 al 3 de enero de 2025 coincide con la API dentro de Chile. El archivo anual de 2026 aún da 404, así que ese año se pide por la API. `acq_time` viene con ceros a la izquierda (`0531`), ver ticket 04.
+- Carga completa de detecciones ya hecha en bronze: 76.863 filas del 2025-01-01 al 2027-01-02, 14 archivos en la primera corrida (2025 del archivo anual; SP hasta el 2026-09-30 y NRT después). El archivo anual coincidió con la API en los cinco días comparados.

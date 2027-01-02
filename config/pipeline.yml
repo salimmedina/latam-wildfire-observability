@@ -2,9 +2,9 @@
 catalog: latam_wildfire
 bbox: [-76.0, -56.0, -66.0, -17.0]  # oeste, sur, este, norte
 countries: [CHL]
+firms_country: Chile  # nombre del país en FIRMS, para el archivo anual
 backfill_start: 2025-01-01
 base_year: 2025
 reload_days: 5
-weather_lag_days: 5
-weather_daily_call_budget: 9000
+weather_reload_days: 14  # ERA5 tarda unos 5 días; hasta 14 días cada punto cuesta una sola llamada
 min_base_detections_for_pct: 50
