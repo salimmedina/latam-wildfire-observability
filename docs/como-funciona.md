@@ -128,7 +128,7 @@ Tomemos una detección de verdad: la que el satélite registró el 28 de diciemb
 
 ### La línea que entrega la NASA
 
-FIRMS entrega CSV, una línea por detección. Esta es la nuestra, con sus valores reales:
+FIRMS entrega CSV, una línea por detección. Esta es la nuestra, reconstruida a partir de los valores que quedaron en bronze: el CSV original no se conserva; de esa respuesta queda solo el JSON de landing, con esos mismos valores:
 
 ```
 -34.1082,-70.45648,367,0.38,0.58,2026-12-28,1753,N20,VIIRS,h,2.0NRT,302.14,14.23,D
@@ -161,7 +161,7 @@ El notebook de carga ejecuta una sentencia por tabla: `COPY INTO` copia a `bronz
 
 ### Por qué está tres veces
 
-El 2 de enero de 2027, entre las 02:29 y las 02:36 UTC, la carga se ejecutó tres veces. Cada corrida vuelve a pedir la ventana de los últimos 5 días, y FIRMS entrega como máximo 5 días por pedido. La primera corrida pidió del 25 al 29 de diciembre; las otras dos, del 28 de diciembre al 1 de enero. El 28 de diciembre cae en las tres ventanas, así que la misma detección viajó en tres archivos:
+El 2 de enero de 2027, entre las 02:29 y las 02:36 UTC, la carga se ejecutó tres veces. La primera se lanzó con `start_date` en el 25 de diciembre y llegó hasta el 1 de enero, el último día con datos: como FIRMS entrega como máximo 5 días por pedido, hizo dos peticiones, del 25 al 29 de diciembre y del 30 de diciembre al 1 de enero. Nuestra detección vino en la primera de las dos. Las corridas 2 y 3 no repitieron todo el tramo: pidieron solo los últimos 5 días disponibles, del 28 de diciembre al 1 de enero. El 28 de diciembre cae en tres descargas — la primera petición de la corrida 1 y las de las corridas 2 y 3 —, así que la misma detección viajó en tres archivos. De la corrida 1 se muestra aquí solo la petición que la trajo:
 
 | Corrida | Fechas pedidas | Filas | Pedida a (UTC) | Cargada a bronze (UTC) |
 |---|---|---|---|---|
@@ -199,7 +199,7 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 **Un solo satélite (ADR 0001).** Comparar años exige medir siempre con la misma regla. Sumar satélites cuenta el mismo fuego varias veces, y la alternativa habitual, S-NPP, termina el 2 de noviembre de 2026, lo que haría caer el total de ese año sin motivo real. La columna `satellite` se conserva para poder incorporar otros satélites sin mezclarlos en la comparación.
 
-**Una sola tabla ancha en gold (ADR 0002).** Todas las preguntas del dashboard comparten el mismo grano — un día y una división —, el volumen es pequeño y una sola tabla se actualiza en una sola transacción. El precio: los nombres de división se repiten en cada fila, y desde gold no se pueden calcular medianas de FRP; para eso está silver.
+**Una sola tabla ancha en gold (ADR 0002).** Todas las preguntas del dashboard se responden con la misma unidad — una fila por día y división —; el volumen es pequeño y una sola tabla se actualiza en una sola transacción. El precio: los nombres de división se repiten en cada fila, y desde gold no se pueden calcular medianas de FRP; para eso está silver.
 
 ## 8. Cómo verlo en Databricks
 
