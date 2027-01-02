@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from src.ingestion.detections import download_detections, loaded_days
+from src.ingestion.detections import download_detections
+from src.ingestion.extractions import loaded_days
 from src.ingestion.nasa_firms_api import (
     NRT_COLUMNS,
     PRODUCT_NRT,
@@ -170,7 +171,7 @@ def test_nrt_detection_file_has_null_type(monkeypatch, tmp_path):
 
 def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
     landing = tmp_path / "landing"
-    assert loaded_days(landing) == set()
+    assert loaded_days(landing, "firms", 1) == set()
     extractions = landing / "extractions"
     extractions.mkdir(parents=True)
     (extractions / "firms.json").write_text(
@@ -200,7 +201,7 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
         encoding="utf-8",
     )
 
-    assert loaded_days(landing) == {
+    assert loaded_days(landing, "firms", 1) == {
         (date(2025, 1, 1), PRODUCT_SP),
         (date(2025, 1, 2), PRODUCT_SP),
     }
@@ -237,7 +238,7 @@ def test_incomplete_extraction_day_is_requested_again(monkeypatch, tmp_path):
         ),
     )
 
-    assert loaded_days(landing) == {
+    assert loaded_days(landing, "firms", 1) == {
         (date(2025, 1, 1), PRODUCT_SP),
         (date(2025, 1, 2), PRODUCT_SP),
     }
@@ -269,7 +270,7 @@ def test_abandoned_temporary_file_is_ignored(monkeypatch, tmp_path):
         _fake_get(calls, [_response(body)], availability=_availability(sp_end="2025-01-05")),
     )
 
-    assert loaded_days(landing) == set()
+    assert loaded_days(landing, "firms", 1) == set()
     paths = download_detections(
         SECRET, BBOX, date(2025, 1, 1), date(2025, 1, 5), 0, landing
     )
