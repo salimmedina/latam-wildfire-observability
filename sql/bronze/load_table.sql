@@ -7,4 +7,6 @@ FROM (
   FROM '/Volumes/${catalog}/bronze/landing/${table}'
 )
 FILEFORMAT = JSON
+-- Sin recursiveFileLookup, COPY INTO ignora las subcarpetas sin dar error; también funciona con archivos planos (comprobado en Databricks).
+FORMAT_OPTIONS ('recursiveFileLookup' = 'true')
 COPY_OPTIONS ('mergeSchema' = 'true');

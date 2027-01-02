@@ -119,7 +119,8 @@ def _seed_extraction(
     landing, start: date, end: date, extracted_at: str
 ) -> tuple:
     """Registro viejo con un archivo de clima cuyos valores son todos nulos."""
-    weather_dir = landing / "weather"
+    folder = Path(f"{start.year:04d}") / f"{start.month:02d}"
+    weather_dir = landing / "weather" / folder
     weather_dir.mkdir(parents=True)
     data_path = weather_dir / "old_weather.json"
     daily = {"time": _days(start, end)}
@@ -129,7 +130,7 @@ def _seed_extraction(
     data_path.write_text(
         json.dumps({"point_id": "P1", "daily": daily}) + "\n", encoding="utf-8"
     )
-    extractions = landing / "extractions"
+    extractions = landing / "extractions" / folder
     extractions.mkdir(parents=True)
     record = {
         "source": "open_meteo",
@@ -196,7 +197,7 @@ def test_weather_file_has_one_line_per_point_with_api_text_values(
 
     assert len(records) == 1
     record_path = records[0]
-    assert record_path.parent == landing / "extractions"
+    assert record_path.parent == landing / "extractions" / "2025" / "01"
     record_lines = record_path.read_text(encoding="utf-8").splitlines()
     assert len(record_lines) == 1
     record = json.loads(record_lines[0])
@@ -212,7 +213,7 @@ def test_weather_file_has_one_line_per_point_with_api_text_values(
 
     data_path = Path(record["file"])
     assert data_path.exists()
-    assert data_path.parent == landing / "weather"
+    assert data_path.parent == landing / "weather" / "2025" / "01"
     assert data_path.name == record_path.name
     rows = [
         json.loads(line)
@@ -269,15 +270,17 @@ def test_failed_second_request_resumes_with_only_remaining_days(
     assert first_calls[0]["end_date"] == "2025-04-02"
     assert first_calls[1]["start_date"] == "2025-04-03"
     assert first_calls[1]["end_date"] == "2025-04-10"
-    records = sorted((landing / "extractions").glob("*.json"))
+    records = sorted((landing / "extractions").rglob("*.json"))
     assert len(records) == 1
+    assert records[0].parent == landing / "extractions" / "2025" / "01"
     record = json.loads(records[0].read_text(encoding="utf-8"))
     assert record["start_date"] == "2025-01-01"
     assert record["end_date"] == "2025-04-02"
     assert record["row_count"] == 1
     first_data = Path(record["file"])
     assert first_data.exists()
-    assert len(list((landing / "weather").glob("*.json"))) == 1
+    assert first_data.parent == landing / "weather" / "2025" / "01"
+    assert len(list((landing / "weather").rglob("*.json"))) == 1
     old_record_text = records[0].read_text(encoding="utf-8")
     old_data_text = first_data.read_text(encoding="utf-8")
 
@@ -288,11 +291,12 @@ def test_failed_second_request_resumes_with_only_remaining_days(
     assert resumed_calls[0]["start_date"] == "2025-04-03"
     assert resumed_calls[0]["end_date"] == "2025-04-10"
     assert len(resumed) == 1
+    assert resumed[0].parent == landing / "extractions" / "2025" / "04"
     new_record = json.loads(resumed[0].read_text(encoding="utf-8"))
     assert new_record["start_date"] == "2025-04-03"
     assert new_record["end_date"] == "2025-04-10"
-    assert len(list((landing / "extractions").glob("*.json"))) == 2
-    assert len(list((landing / "weather").glob("*.json"))) == 2
+    assert len(list((landing / "extractions").rglob("*.json"))) == 2
+    assert len(list((landing / "weather").rglob("*.json"))) == 2
     assert records[0].read_text(encoding="utf-8") == old_record_text
     assert first_data.read_text(encoding="utf-8") == old_data_text
 
@@ -316,6 +320,7 @@ def test_day_extracted_at_13_days_is_requested_again_in_new_file(
     assert len(calls) == 1
     assert len(records) == 1
     assert records[0] != old_record
+    assert records[0].parent == landing / "extractions" / "2025" / "01"
     record = json.loads(records[0].read_text(encoding="utf-8"))
     assert record["start_date"] == "2025-01-01"
     assert record["end_date"] == "2025-01-01"
@@ -323,8 +328,8 @@ def test_day_extracted_at_13_days_is_requested_again_in_new_file(
     new_data = Path(record["file"])
     assert new_data.exists()
     assert new_data != old_data
-    assert len(list((landing / "extractions").glob("*.json"))) == 2
-    assert len(list((landing / "weather").glob("*.json"))) == 2
+    assert len(list((landing / "extractions").rglob("*.json"))) == 2
+    assert len(list((landing / "weather").rglob("*.json"))) == 2
     assert old_record.read_text(encoding="utf-8") == old_record_text
     assert old_data.read_text(encoding="utf-8") == old_data_text
 
@@ -348,8 +353,8 @@ def test_day_extracted_at_14_days_is_not_requested_even_with_nulls(
 
     assert records == []
     assert sleeps == []
-    assert list((landing / "extractions").glob("*.json")) == [old_record]
-    assert list((landing / "weather").glob("*.json")) == [old_data]
+    assert list((landing / "extractions").rglob("*.json")) == [old_record]
+    assert list((landing / "weather").rglob("*.json")) == [old_data]
 
 
 @pytest.mark.parametrize(
@@ -444,7 +449,7 @@ def test_malformed_response_writes_nothing(monkeypatch, tmp_path, case):
 
 def test_weather_and_firms_records_do_not_mix(tmp_path):
     landing = tmp_path / "landing"
-    extractions = landing / "extractions"
+    extractions = landing / "extractions" / "2025" / "01"
     extractions.mkdir(parents=True)
     (extractions / "firms.json").write_text(
         json.dumps(
@@ -515,6 +520,10 @@ def test_wait_only_between_requests(monkeypatch, tmp_path):
         ("api", "2025-07-04", "2025-07-19"),
     ]
     assert weather.REQUEST_INTERVAL_SECONDS == 15
+    assert [
+        record.parent.relative_to(tmp_path / "landing" / "extractions").as_posix()
+        for record in records
+    ] == ["2025/01", "2025/04", "2025/07"]
 
 
 def test_end_is_capped_at_yesterday_utc(monkeypatch, tmp_path):

@@ -26,7 +26,7 @@ graph TD
 ```
 
 - **Detección**: un píxel en el que el satélite vio una anomalía térmica en un momento dado. Es la unidad de todo lo que se cuenta.
-- **Extracción**: una descarga hecha a una API: las detecciones a la NASA, el clima a Open-Meteo. Qué producto y qué fechas pidió, cuántas filas trajo y a qué archivo fue a parar. Es el recibo de cada pedido.
+- **Extracción**: una descarga hecha a una API: las detecciones a la NASA, el clima a Open-Meteo. Qué producto y qué fechas cubrió, cuántas filas trajo y a qué archivo fue a parar. Es el recibo de cada descarga; en detecciones puede agrupar varias peticiones de hasta 5 días del mismo producto y mes, o ser el archivo anual de un país completo.
 - **División**: la primera división administrativa del país. En Chile son 16: `CL-RM` (Santiago), `CL-LI` (O'Higgins), etc. Cada detección cae en una división o fuera de todas; lo de fuera se descarta.
 - **Punto climático**: una ubicación fija dentro de una división donde se mide el clima. Una división extensa tiene varios; en Chile son 19 en total.
 - **Contexto climático**: el clima de una división en un día. Se muestra junto a las detecciones como acompañante, nunca como causa.
@@ -62,12 +62,14 @@ graph LR
     gold -.->|"consultas"| dash
 ```
 
-- **Landing** es la primera parada: un *volume*, una carpeta de archivos dentro del catálogo de Databricks. Ahí Python guarda en JSON lo que entregó cada API, exactamente igual a como llegó. Los archivos nunca se sobrescriben: cada descarga crea uno nuevo.
-- **Bronze** es ese mismo dato, ya consultable con SQL. Se carga con `COPY INTO`, la orden de Databricks que copia los archivos de landing a una tabla y recuerda cuáles ya copió. A cada fila solo se le suman dos columnas: `ingested_at`, el momento de la carga, y `source_file`, el archivo de donde salió.
+- **Landing** es la primera parada: un *volume*, una carpeta de archivos dentro del catálogo de Databricks. Ahí Python guarda en JSON lo que entregó cada API, exactamente igual a como llegó. Los archivos nunca se sobrescriben: cada descarga crea uno nuevo. Detecciones, clima y registros se ordenan en carpetas `<tabla>/<AAAA>/<MM>/` según el año y mes en que empieza cada extracción —en detecciones cada tramo de la API cae en un solo mes y el archivo anual empieza en enero de su año; en clima un tramo que cruza de mes queda en el mes en que empieza—, para que el volume no quede plano —con la carga diaria se llega a más de mil archivos sueltos al año— y cada periodo se pueda revisar o limpiar por separado; `divisions/` queda plano porque es una sola referencia versionada.
+- **Bronze** es ese mismo dato, ya consultable con SQL. Se carga con `COPY INTO`, la orden de Databricks que copia los archivos de landing a una tabla y recuerda cuáles ya copió; usa `recursiveFileLookup` para recorrer las subcarpetas. A cada fila solo se le suman dos columnas: `ingested_at`, el momento de la carga, y `source_file`, el archivo de donde salió.
 - **Silver** (pendiente) limpiará y ubicará: elegirá la versión buena de cada día y asignará la división. Se construirá con `MERGE`, la orden que inserta lo nuevo, actualiza lo que cambió y borra lo que dejó de valer.
 - **Gold** (pendiente) agregará: una sola tabla ancha, una fila por día y división, rehecha completa cada vez.
 
-Cada descarga —detecciones o clima— deja su línea en el registro de extracciones; el archivo de datos solo se escribe si la respuesta trajo filas. La referencia de divisiones sigue el mismo camino, pero no viene de una API: Python la transforma en una línea JSON por división, con sus puntos climáticos, y la escribe en landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
+Para que landing no crezca con un archivo por cada petición de 5 días, las detecciones se reducen de dos formas. Un año completo se baja del archivo anual por país de la NASA (producto SP, sin clave) cuando el año está pedido entero, ningún día suyo está ya cargado y SP cubre el año completo: un solo archivo del 1 de enero al 31 de diciembre. Ese archivo viene recortado a Chile y puede traer detecciones fuera del `bbox` de la API, como 3 de Isla de Pascua en 2025; silver deberá aplicar el mismo `bbox` a todas las detecciones para que 2025 y 2026 sean comparables. Si ese archivo aún no existe (404), esos días se piden por la API; cualquier otro error, encabezado distinto, archivo vacío o fecha fuera del año detiene la corrida sin guardar ni registrar nada. Lo que viene de la API se junta en memoria y se guarda en una sola extracción —un archivo de datos y un registro— por tramo continuo de días del mismo producto y mismo mes calendario. Las peticiones piden hasta 5 días y ninguna cruza de mes; SP y NRT nunca comparten archivo; días no contiguos del mismo mes van en extracciones separadas. El tramo se escribe solo cuando todas sus peticiones terminaron bien; si una falla, ese mes no deja archivo ni registro y los meses anteriores quedan guardados. Los últimos 5 días siempre se vuelven a pedir a la API.
+
+Cada extracción —detecciones o clima— deja su línea en el registro de extracciones; el archivo de datos solo se escribe si la respuesta trajo filas. La referencia de divisiones sigue el mismo camino, pero no viene de una API: Python la transforma en una línea JSON por división, con sus puntos climáticos, y la escribe en landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
 
 ## 4. Qué está hecho y qué falta
 
@@ -98,14 +100,14 @@ Cuatro existen hoy. Las demás están en el plan.
 ### `bronze.detections` — la memoria de las descargas
 
 - **Qué guarda**: cada detección que ha entregado FIRMS. Una fila por línea de cada archivo descargado, con los valores tal cual, como texto, más `ingested_at` y `source_file`. Un mismo día aparece varias veces si se pidió varias veces: es el historial, no un error.
-- **De dónde sale**: de los archivos JSON de `landing/detections`, subidos con `COPY INTO`.
+- **De dónde sale**: de los archivos JSON de `landing/detections/<AAAA>/<MM>`, subidos con `COPY INTO`.
 - **Quién la usa**: hoy, consultas de control para comprobar las cargas. El uso de verdad llega con silver, que elegirá de aquí la versión vigente de cada día.
 - **Qué se rompería sin ella**: no se podría preguntar en SQL qué trajo cada descarga, ni comparar versiones de un mismo día, y silver no tendría fuente. Landing tendría los archivos, pero trabajar con ellos exigiría procesarlos a mano.
 
 ### `bronze.extractions` — el registro de las descargas
 
-- **Qué guarda**: una fila por descarga: fuente, producto, fechas pedidas, cuántas filas trajo, a qué archivo y cuándo (`extracted_at`), más `ingested_at` y `source_file`.
-- **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions`; su propio `COPY INTO` la sube a bronze.
+- **Qué guarda**: una fila por extracción: fuente, producto, fechas que cubre, cuántas filas trajo en total, a qué archivo y cuándo (`extracted_at`), más `ingested_at` y `source_file`.
+- **De dónde sale**: la escribe Python al terminar cada extracción, en `landing/extractions/<AAAA>/<MM>`; su propio `COPY INTO` la sube a bronze.
 - **Quién la usa**: Python relee estos registros (los archivos de landing, no la tabla) para calcular qué días faltan y no repetir descargas, tanto de detecciones como de clima. Silver los usará para elegir la versión más reciente de cada día y para ignorar descargas incompletas: un archivo de detecciones sin registro es una descarga que no terminó. Los controles de calidad (ticket 08) comprobarán que silver coincida con las extracciones vigentes.
 - **Qué se rompería sin ella**: un día sin detecciones sería indistinguible de un día que nunca se pidió, no se sabría qué falta pedir, y con varias descargas de un mismo día no habría forma de saber cuál es la última. No guarda datos del proyecto: guarda la historia de las descargas, y sin esa historia el resto no se puede interpretar.
 
@@ -119,7 +121,7 @@ Cuatro existen hoy. Las demás están en el plan.
 ### `bronze.weather` — el clima, tal cual llegó
 
 - **Qué guarda**: una fila por punto climático en cada descarga, no un día por fila: el identificador del punto y la respuesta de Open-Meteo, con sus números como texto. El clima de los días pedidos viene en listas, una por variable, en el orden de `daily.time`; abrirlas en una fila por día será trabajo de silver. Más `ingested_at` y `source_file`.
-- **De dónde sale**: Python pide a Open-Meteo el clima diario de los 19 puntos — una sola petición para todos, en tramos de hasta 92 días — y escribe una línea JSON por punto en `landing/weather`; su propio `COPY INTO` la sube a bronze.
+- **De dónde sale**: Python pide a Open-Meteo el clima diario de los 19 puntos — una sola petición para todos, en tramos de hasta 92 días — y escribe una línea JSON por punto en `landing/weather/<AAAA>/<MM>`; su propio `COPY INTO` la sube a bronze.
 - **Quién la usa**: hoy, consultas de control. Silver (ticket 07, pendiente) hará de aquí una fila por punto y día, con la extracción más reciente; gold promediará entre los puntos de cada división.
 - **Qué se rompería sin ella**: no habría contexto climático. El dashboard saldría sin clima, y rehacerlo exigiría repetir el backfill completo, unas 1.000 llamadas.
 
@@ -158,11 +160,11 @@ FIRMS entrega CSV, una línea por detección. Esta es la nuestra, reconstruida a
 
 ### Python la guarda, sin tocarla
 
-Python pide a FIRMS las detecciones dentro del rectángulo que cubre Chile y lee la respuesta como texto puro. Cada valor se guarda tal cual — `'-34.1082'`, `'14.23'`, con comillas — en una línea JSON por detección, dentro de `/Volumes/latam_wildfire/bronze/landing/detections/`. El nombre del archivo lleva el producto, las fechas pedidas y el momento de la descarga. Como el producto es NRT, que no trae `type`, Python la añade con valor null. Si la respuesta llegara con error o sin las columnas esperadas, no se escribe nada.
+Python pide a FIRMS las detecciones dentro del rectángulo que cubre Chile y lee la respuesta como texto puro. Cada valor se guarda tal cual — `'-34.1082'`, `'14.23'`, con comillas — en una línea JSON por detección, dentro de `/Volumes/latam_wildfire/bronze/landing/detections/AAAA/MM/`. Hoy las respuestas se juntan en memoria y se guarda un solo archivo por tramo continuo de días del mismo producto y mismo mes: un tramo que cruza de mes se reparte en dos archivos, uno por mes. El nombre del archivo lleva el producto, las fechas que cubre el tramo y el momento de la descarga. Como el producto es NRT, que no trae `type`, Python la añade con valor null. Si una respuesta llegara con error o sin las columnas esperadas, el tramo de ese mes no se escribe.
 
 ### El recibo
 
-Terminada la descarga, Python escribe una línea en `landing/extractions`: fuente `firms`, producto `VIIRS_NOAA20_NRT`, fechas pedidas, cuántas filas trajo, a qué archivo y el momento exacto del pedido (`extracted_at`). Ese registro existe para que un día sin detecciones no se confunda con un día que nunca se pidió, y para que se sepa cuál versión de cada día es la más reciente.
+Terminado el tramo, Python escribe una línea en `landing/extractions/<AAAA>/<MM>`: fuente `firms`, producto, fechas que cubre el tramo, cuántas filas trajo en total (la suma de sus peticiones), a qué archivo y el momento exacto de la descarga (`extracted_at`). Ese registro existe para que un día sin detecciones no se confunda con un día que nunca se pidió, y para que se sepa cuál versión de cada día es la más reciente. Un año completo descargado del archivo anual deja una sola extracción del 1 de enero al 31 de diciembre.
 
 ### Bronze
 
@@ -170,7 +172,7 @@ El notebook de carga ejecuta una carga por tabla: crea la tabla si no existe y `
 
 ### Por qué está tres veces
 
-El 2 de enero de 2027, entre las 02:29 y las 02:36 UTC, la carga se ejecutó tres veces. La primera se lanzó con `start_date` en el 25 de diciembre y llegó hasta el 1 de enero, el último día con datos: como FIRMS entrega como máximo 5 días por pedido, hizo dos peticiones, del 25 al 29 de diciembre y del 30 de diciembre al 1 de enero. Nuestra detección vino en la primera de las dos. Las corridas 2 y 3 no repitieron todo el tramo: pidieron solo los últimos 5 días disponibles, del 28 de diciembre al 1 de enero. El 28 de diciembre cae en tres descargas — la primera petición de la corrida 1 y las de las corridas 2 y 3 —, así que la misma detección viajó en tres archivos. De la corrida 1 se muestra aquí solo la petición que la trajo:
+El 2 de enero de 2027, entre las 02:29 y las 02:36 UTC, la carga se ejecutó tres veces. La primera se lanzó con `start_date` en el 25 de diciembre y llegó hasta el 1 de enero, el último día con datos. En aquel momento Python guardaba una extracción por petición, así que, como FIRMS entrega como máximo 5 días por pedido, hizo dos peticiones, del 25 al 29 de diciembre y del 30 de diciembre al 1 de enero. Nuestra detección vino en la primera de las dos. Las corridas 2 y 3 no repitieron todo el tramo: pidieron solo los últimos 5 días disponibles, del 28 de diciembre al 1 de enero. El 28 de diciembre cae en tres descargas — la primera petición de la corrida 1 y las de las corridas 2 y 3 —, así que la misma detección viajó en tres archivos. Con la agrupación mensual actual, la corrida 1 habría dejado un archivo de diciembre (25 al 31) y otro de enero (día 1); la tabla conserva las cifras por petición de aquella carga. De la corrida 1 se muestra aquí solo la petición que la trajo:
 
 | Corrida | Fechas pedidas | Filas | Pedida a (UTC) | Cargada a bronze (UTC) |
 |---|---|---|---|---|
@@ -200,7 +202,9 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 **Todo pasa por landing.** El archivo JSON es la evidencia de lo que entregó la API: con eso se reconstruye todo, sin volver a llamar. También uniformiza el camino: Python siempre escribe JSON y SQL siempre carga igual, venga la data de donde venga. Y separa responsabilidades: Python no conoce las tablas, así que si la carga SQL falla, la descarga ya está a salvo en el volume y la próxima corrida la carga.
 
-**Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de que ese día termine en UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto.
+**Menos archivos en landing.** Un backfill de detecciones por la API dejaría unos 150 archivos de datos y otros tantos registros si cada petición de 5 días guardara los suyos (731 días, de a 5); con el archivo anual y la agrupación por mes son unos 15 archivos de datos. Por eso los años completos se bajan del archivo anual por país de la NASA (SP, sin clave, recortado a Chile), y lo que viene de la API se agrupa en un archivo por mes y producto. El registro conserva las fechas realmente pedidas, la suma de filas de todas las peticiones del tramo y su `extracted_at`; un fallo a mitad de tramo no deja archivo ni registro de ese mes. Así landing se puede revisar o limpiar por mes sin perder qué días se pidieron ni cuántas filas trajeron.
+
+**Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de que ese día termine en UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto. Esos días siempre se piden a la API, aunque el año se haya bajado completo del archivo anual.
 
 **El clima vuelve a pedir los últimos 14 días.** La base del clima, ERA5, publica con unos 5 días de retraso, así que los días más recientes llegan vacíos. Por eso el clima no cuenta como cargado hasta que una descarga lo trae con 14 días de antigüedad: hasta entonces se vuelve a pedir, y cuando ERA5 publica, la corrida siguiente trae los valores. Después ya no se pide más, aunque siga vacío: un vacío que a los 14 días sigue ahí es permanente, y volver a pedirlo no traería nada. Y es barato: la carga completa de dos años fueron 9 peticiones, porque cada una trae los 19 puntos juntos, y la corrida siguiente pidió solo 1.
 
@@ -221,7 +225,7 @@ Si quieres ejecutar las cargas tú mismo y comprobarlas paso a paso, sigue la gu
 Dónde está todo:
 
 - Catálogo `latam_wildfire`. En el esquema `bronze`: `detections`, `extractions`, `divisions` y `weather`. Los esquemas `silver` y `gold` ya existen, sin tablas.
-- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con carpetas `detections/`, `extractions/`, `divisions/` y `weather/`.
+- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con `detections/<AAAA>/<MM>/`, `extractions/<AAAA>/<MM>/` y `weather/<AAAA>/<MM>/`, y `divisions/` plano.
 - Las cargas se ejecutan con los notebooks de `notebooks/01_bronze/`.
 
 Cuatro consultas útiles sobre detecciones y divisiones. Recuerda que los valores llegan como texto: se comparan con comillas.

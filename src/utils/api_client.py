@@ -9,7 +9,8 @@ class ApiError(RuntimeError):
 
 
 def get(url: str, *, label: str, params: dict | None = None, attempts: int = 4,
-        timeout: int = 120, sleep=time.sleep) -> requests.Response:
+        timeout: int = 120, sleep=time.sleep,
+        missing_ok: bool = False) -> requests.Response:
     """Reintenta errores de red, 429 y 5xx. ``label`` identifica la llamada en los errores."""
     reason = ""
     for attempt in range(attempts):
@@ -20,7 +21,9 @@ def get(url: str, *, label: str, params: dict | None = None, attempts: int = 4,
         except requests.RequestException as exc:
             reason = type(exc).__name__
             continue
-        if response.status_code == 200:
+        if response.status_code == 200 or (
+            missing_ok and response.status_code == 404
+        ):
             return response
         reason = f"HTTP {response.status_code}"
         if response.status_code != 429 and response.status_code < 500:

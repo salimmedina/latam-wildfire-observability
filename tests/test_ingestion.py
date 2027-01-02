@@ -11,6 +11,7 @@ from src.ingestion.nasa_firms_api import (
     PRODUCT_SP,
     SP_COLUMNS,
     ApiError,
+    fetch_annual_detections,
     fetch_availability,
     fetch_detections,
     plan_requests,
@@ -247,3 +248,57 @@ def test_plan_requests_raises_if_day_not_covered():
     }
     with pytest.raises(ValueError):
         plan_requests(date(2025, 1, 1), date(2025, 1, 5), availability)
+
+
+def test_plan_requests_never_crosses_month_boundary():
+    availability = {PRODUCT_SP: (date(2025, 1, 25), date(2025, 2, 7))}
+
+    assert plan_requests(date(2025, 1, 25), date(2025, 2, 7), availability) == [
+        (PRODUCT_SP, date(2025, 1, 25), date(2025, 1, 29)),
+        (PRODUCT_SP, date(2025, 1, 30), date(2025, 1, 31)),
+        (PRODUCT_SP, date(2025, 2, 1), date(2025, 2, 5)),
+        (PRODUCT_SP, date(2025, 2, 6), date(2025, 2, 7)),
+    ]
+
+
+def test_fetch_annual_detections_uses_country_url_and_text_values(monkeypatch):
+    seen = {}
+    row = [
+        "-33.44", "-70.66", "300.1", "1.2", "1.0", "2025-01-01",
+        "0531", "N20", "VIIRS", "h", "2.0", "280.5", "12.5", "D", "1",
+    ]
+    body = ",".join(SP_COLUMNS) + "\n" + ",".join(row) + "\n"
+
+    def fake_get(url, *, label, missing_ok=False, **kwargs):
+        seen["url"] = url
+        seen["label"] = label
+        seen["missing_ok"] = missing_ok
+        return _response(body)
+
+    monkeypatch.setattr(api_client, "get", fake_get)
+    df = fetch_annual_detections("Chile", 2025)
+
+    assert seen["url"] == (
+        "https://firms.modaps.eosdis.nasa.gov/data/country/viirs-jpss1/"
+        "2025/viirs-jpss1_2025_Chile.csv"
+    )
+    assert "KEY" not in seen["url"]
+    assert "KEY" not in seen["label"]
+    assert seen["missing_ok"] is True
+    assert list(df.columns) == SP_COLUMNS
+    assert df.loc[0, "acq_time"] == "0531"
+    assert df.loc[0, "satellite"] == "N20"
+    assert all(isinstance(value, str) for value in df.iloc[0].tolist())
+
+
+def test_fetch_annual_detections_returns_none_when_missing(monkeypatch):
+    seen = {}
+
+    def fake_get(url, *, label, missing_ok=False, **kwargs):
+        seen["missing_ok"] = missing_ok
+        return _response("not found", status_code=404)
+
+    monkeypatch.setattr(api_client, "get", fake_get)
+
+    assert fetch_annual_detections("Chile", 2026) is None
+    assert seen["missing_ok"] is True

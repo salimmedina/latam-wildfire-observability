@@ -32,7 +32,8 @@ end = date.fromisoformat(end_text) if end_text else datetime.now(timezone.utc).d
 map_key = dbutils.secrets.get("wildfire", "firms_map_key")
 
 records = download_detections(
-    map_key, config["bbox"], start, end, config["reload_days"], landing
+    map_key, config["bbox"], config["firms_country"], start, end,
+    config["reload_days"], landing
 )
 
 # COMMAND ----------
@@ -64,6 +65,6 @@ landing_files = (
     else 0
 )
 dbutils.notebook.exit(
-    f"peticiones {len(records)}, filas detections {table_rows['detections']}, "
+    f"extracciones nuevas {len(records)}, filas detections {table_rows['detections']}, "
     f"filas extractions {table_rows['extractions']}, archivos en landing {landing_files}"
 )
