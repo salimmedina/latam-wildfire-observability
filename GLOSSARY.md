@@ -1,6 +1,6 @@
-# Observabilidad de incendios en LATAM
+# Observabilidad de detecciones de fuego en Chile
 
-Compara la actividad de fuego en Latinoamérica y el Caribe entre años, junto con las condiciones climáticas que la acompañan.
+Compara la actividad de fuego en Chile entre años, junto con las condiciones climáticas que la acompañan.
 
 ## Language
 
