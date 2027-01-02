@@ -216,6 +216,8 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 ## 8. Cómo verlo en Databricks
 
+Si quieres ejecutar las cargas tú mismo y comprobarlas paso a paso, sigue la guía de [pruebas manuales](pruebas-manuales.md).
+
 Dónde está todo:
 
 - Catálogo `latam_wildfire`. En el esquema `bronze`: `detections`, `extractions`, `divisions` y `weather`. Los esquemas `silver` y `gold` ya existen, sin tablas.
