@@ -18,6 +18,7 @@ from src.utils.common import load_config, sql_statements
 config = load_config()
 catalog = config["catalog"]
 landing = Path(f"/Volumes/{catalog}/bronze/landing")
+tables = ("detections", "extractions")
 
 dbutils.widgets.text("start_date", "")
 dbutils.widgets.text("end_date", "")
@@ -43,27 +44,26 @@ def load_table(table: str) -> None:
         spark.sql(statement)
 
 
-detections_loaded = (landing / "detections").exists()
-if detections_loaded:
-    load_table("detections")
-load_table("extractions")
+for table in tables:
+    if (landing / table).exists():
+        load_table(table)
 
 # COMMAND ----------
 
-detections_rows = (
-    spark.sql(f"SELECT count(*) FROM {catalog}.bronze.detections").collect()[0][0]
-    if detections_loaded
-    else 0
-)
-extractions_rows = spark.sql(
-    f"SELECT count(*) FROM {catalog}.bronze.extractions"
-).collect()[0][0]
+table_rows = {
+    table: (
+        spark.sql(f"SELECT count(*) FROM {catalog}.bronze.{table}").collect()[0][0]
+        if spark.catalog.tableExists(f"{catalog}.bronze.{table}")
+        else 0
+    )
+    for table in tables
+}
 landing_files = (
     sum(1 for path in landing.rglob("*") if path.is_file())
     if landing.exists()
     else 0
 )
 dbutils.notebook.exit(
-    f"peticiones {len(records)}, filas detections {detections_rows}, "
-    f"filas extractions {extractions_rows}, archivos en landing {landing_files}"
+    f"peticiones {len(records)}, filas detections {table_rows['detections']}, "
+    f"filas extractions {table_rows['extractions']}, archivos en landing {landing_files}"
 )
