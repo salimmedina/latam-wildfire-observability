@@ -116,12 +116,24 @@ def fetch_detections(
     url = f"{BASE_URL}/area/csv/{map_key}/{product}/{area}/{days}/{start.isoformat()}"
     response = api_client.get(url, label=f"FIRMS detecciones {product}")
     text = response.text.lstrip("\ufeff")
-    lines = text.splitlines()
-    header = [field.strip() for field in next(csv.reader([lines[0]]))] if lines else []
     expected = _PRODUCT_COLUMNS[product]
-    if header != expected:
-        raise ApiError(f"FIRMS detecciones ({product}): respuesta inesperada")
-    df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    message = f"FIRMS detecciones ({product}): respuesta inesperada"
+    try:
+        reader = csv.reader(io.StringIO(text))
+        header = [field.strip() for field in next(reader, [])]
+        if header != expected:
+            raise ApiError(message)
+        for row in reader:
+            if not row:
+                continue
+            if len(row) != len(expected):
+                raise ApiError(message)
+    except csv.Error:
+        raise ApiError(message) from None
+    try:
+        df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    except (csv.Error, ValueError):
+        raise ApiError(message) from None
     if product == PRODUCT_NRT:
         df["type"] = None
     return df[SP_COLUMNS]

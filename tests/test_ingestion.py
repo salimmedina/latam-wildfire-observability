@@ -179,6 +179,39 @@ def test_http_failure_never_leaks_key(monkeypatch):
     assert SECRET not in repr(exc_info.value)
 
 
+@pytest.mark.parametrize("product,columns", [
+    (PRODUCT_SP, SP_COLUMNS),
+    (PRODUCT_NRT, NRT_COLUMNS),
+])
+def test_fetch_detections_rejects_row_with_wrong_field_count(
+    monkeypatch, product, columns
+):
+    short = ",".join(["x"] * (len(columns) - 1))
+    body = ",".join(columns) + "\n" + short + "\n"
+    monkeypatch.setattr(
+        api_client, "get", lambda *a, **k: _response(body)
+    )
+    with pytest.raises(ApiError):
+        fetch_detections(
+            SECRET, product, BBOX, date(2025, 1, 1), date(2025, 1, 1)
+        )
+
+
+def test_fetch_detections_ignores_blank_lines(monkeypatch):
+    row = ",".join(_source_df().iloc[0])
+    body = ",".join(SP_COLUMNS) + "\n" + row + "\n\n"
+    monkeypatch.setattr(
+        api_client, "get", lambda *a, **k: _response(body)
+    )
+    df = fetch_detections(
+        SECRET, PRODUCT_SP, BBOX, date(2025, 1, 1), date(2025, 1, 1)
+    )
+
+    assert len(df) == 1
+    assert df.loc[0, "latitude"] == "-33.44"
+    assert df.loc[0, "type"] == "1"
+
+
 def test_plan_requests_prefers_sp_and_splits_boundary_and_chunks():
     availability = {
         PRODUCT_SP: (date(2025, 1, 1), date(2025, 1, 3)),
