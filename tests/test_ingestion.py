@@ -179,6 +179,24 @@ def test_http_failure_never_leaks_key(monkeypatch):
     assert SECRET not in repr(exc_info.value)
 
 
+@pytest.mark.parametrize("product,columns", [
+    (PRODUCT_SP, SP_COLUMNS),
+    (PRODUCT_NRT, NRT_COLUMNS),
+])
+def test_fetch_detections_rejects_row_with_wrong_field_count(
+    monkeypatch, product, columns
+):
+    short = ",".join(["x"] * (len(columns) - 1))
+    body = ",".join(columns) + "\n" + short + "\n"
+    monkeypatch.setattr(
+        api_client, "get", lambda *a, **k: _response(body)
+    )
+    with pytest.raises(ApiError):
+        fetch_detections(
+            SECRET, product, BBOX, date(2025, 1, 1), date(2025, 1, 1)
+        )
+
+
 def test_plan_requests_prefers_sp_and_splits_boundary_and_chunks():
     availability = {
         PRODUCT_SP: (date(2025, 1, 1), date(2025, 1, 3)),
