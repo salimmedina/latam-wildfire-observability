@@ -30,6 +30,7 @@ def download_detections(
     if start > end:
         return []
     sp_range = availability.get(PRODUCT_SP, (date.max, date.min))
+    # Un día cuenta solo si ya había terminado al descargarlo.
     loaded = loaded_days(landing, "firms", 1)
     pending = pending_days(start, end, loaded, sp_range, reload_days)
     planned = [

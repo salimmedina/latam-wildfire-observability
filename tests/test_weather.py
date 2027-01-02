@@ -247,15 +247,6 @@ def test_request_has_seven_daily_variables_without_hourly(
     assert params["timezone"] == "GMT"
     assert params["models"] == "era5"
     assert params["daily"].split(",") == VARIABLES
-    assert set(params["daily"].split(",")) == {
-        "temperature_2m_max",
-        "precipitation_sum",
-        "wind_speed_10m_max",
-        "wind_gusts_10m_max",
-        "et0_fao_evapotranspiration",
-        "relative_humidity_2m_min",
-        "vapour_pressure_deficit_max",
-    }
     assert "hourly" not in params
 
 

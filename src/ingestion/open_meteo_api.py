@@ -2,7 +2,6 @@
 from datetime import date, timedelta
 
 from src.utils import api_client
-from src.utils.api_client import ApiError
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 DAILY_VARIABLES = (
@@ -40,15 +39,15 @@ def fetch_weather(points: list[dict], start: date, end: date) -> list[dict]:
     try:
         body = response.json(parse_float=str, parse_int=str)
     except ValueError:
-        raise ApiError("open-meteo: respuesta JSON inválida") from None
+        raise api_client.ApiError("open-meteo: respuesta JSON inválida") from None
     if isinstance(body, dict):
         items = [body]
     elif isinstance(body, list):
         items = body
     else:
-        raise ApiError("open-meteo: forma de respuesta inesperada")
+        raise api_client.ApiError("open-meteo: forma de respuesta inesperada")
     if len(items) != len(points):
-        raise ApiError(
+        raise api_client.ApiError(
             f"open-meteo: se pidieron {len(points)} ubicaciones y llegaron {len(items)}"
         )
     expected_days = [
@@ -57,16 +56,16 @@ def fetch_weather(points: list[dict], start: date, end: date) -> list[dict]:
     ]
     for item in items:
         if not isinstance(item, dict):
-            raise ApiError("open-meteo: forma de respuesta inesperada")
+            raise api_client.ApiError("open-meteo: forma de respuesta inesperada")
         daily = item.get("daily")
         if not isinstance(daily, dict):
-            raise ApiError("open-meteo: falta el bloque daily")
+            raise api_client.ApiError("open-meteo: falta el bloque daily")
         if daily.get("time") != expected_days:
-            raise ApiError("open-meteo: los días de la respuesta no coinciden")
+            raise api_client.ApiError("open-meteo: los días de la respuesta no coinciden")
         for variable in DAILY_VARIABLES:
             values = daily.get(variable)
             if not isinstance(values, list) or len(values) != len(expected_days):
-                raise ApiError(
+                raise api_client.ApiError(
                     f"open-meteo: falta o está incompleta la variable {variable}"
                 )
     return [

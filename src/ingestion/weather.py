@@ -12,7 +12,7 @@ SOURCE = "open_meteo"
 PRODUCT = "era5"
 MAX_DAYS = 92
 # Open-Meteo permite 600 llamadas por minuto. Cada punto de un tramo de 92 días
-# cuesta unas 7 llamadas, así que los 19 puntos pesan unas 125: 15 segundos sobran.
+# cuesta 92/14, unas 6,6 llamadas; los 19 puntos suman unas 125: 15 segundos sobran.
 REQUEST_INTERVAL_SECONDS = 15
 
 
