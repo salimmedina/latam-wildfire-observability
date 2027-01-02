@@ -13,4 +13,4 @@ Divisiones ──┘
 | Silver | Detecciones y clima diario, limpios y con división | `MERGE` |
 | Gold | Una fila por día y división | `CREATE OR REPLACE TABLE ... AS SELECT` |
 
-Reglas y motivos en el [spec](specs/wildfire-pipeline.md), vocabulario en el [glosario](../GLOSSARY.md) y decisiones en [`adr`](adr).
+Reglas y motivos en el [spec](specs/wildfire-pipeline.md), vocabulario en el [glosario](../GLOSSARY.md), decisiones en [`adr`](adr) y el proyecto explicado paso a paso en [`como-funciona`](como-funciona.md).
