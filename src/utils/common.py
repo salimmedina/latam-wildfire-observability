@@ -8,9 +8,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load_config(name: str) -> dict:
-    """Lee config/<name>.yml y devuelve las fechas como ``date``."""
-    return yaml.safe_load((ROOT / "config" / f"{name}.yml").read_text())
+def load_config() -> dict:
+    """Lee config/pipeline.yml y devuelve las fechas como ``date``."""
+    return yaml.safe_load((ROOT / "config" / "pipeline.yml").read_text())
 
 
 def date_chunks(start: date, end: date, size: int) -> list[tuple[date, date]]:

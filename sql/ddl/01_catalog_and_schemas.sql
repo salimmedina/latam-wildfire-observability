@@ -1,4 +1,4 @@
-CREATE CATALOG IF NOT EXISTS ${catalog} COMMENT 'Observabilidad de detecciones de fuego y contexto climático en LATAM';
+CREATE CATALOG IF NOT EXISTS ${catalog} COMMENT 'Observabilidad de detecciones de fuego y contexto climático en Chile';
 CREATE SCHEMA IF NOT EXISTS ${catalog}.bronze COMMENT 'Datos tal como los entregan NASA FIRMS y Open-Meteo';
 CREATE SCHEMA IF NOT EXISTS ${catalog}.silver COMMENT 'Detecciones limpias y clima diario, ubicados por división';
 CREATE SCHEMA IF NOT EXISTS ${catalog}.gold COMMENT 'Métricas listas para el dashboard';

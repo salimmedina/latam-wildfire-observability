@@ -2,14 +2,27 @@ from datetime import date
 
 import pytest
 
-from src.utils.common import date_chunks, ddl_statements
+from src.utils.common import date_chunks, ddl_statements, load_config
 
 
-def test_ddl_statements_are_complete_and_use_the_catalog():
+def test_config_is_unique_and_covers_only_chile():
+    config = load_config()
+    assert config["catalog"] == "latam_wildfire"
+    assert config["countries"] == ["CHL"]
+    assert config["bbox"] == [-76.0, -56.0, -66.0, -17.0]
+    assert config["backfill_start"] == date(2025, 1, 1)
+
+
+def test_ddl_only_creates_the_containers_and_can_be_repeated():
     statements = ddl_statements("mi_catalogo")
-    assert all(s.startswith("CREATE ") and s.count("'") % 2 == 0 for s in statements)
-    assert all("mi_catalogo" in s and "${" not in s for s in statements)
-    assert sum(s.startswith("CREATE TABLE") for s in statements) == 13
+    targets = [s.split(" COMMENT ")[0] for s in statements]
+    assert targets == [
+        "CREATE CATALOG IF NOT EXISTS mi_catalogo",
+        "CREATE SCHEMA IF NOT EXISTS mi_catalogo.bronze",
+        "CREATE SCHEMA IF NOT EXISTS mi_catalogo.silver",
+        "CREATE SCHEMA IF NOT EXISTS mi_catalogo.gold",
+        "CREATE VOLUME IF NOT EXISTS mi_catalogo.bronze.landing",
+    ]
 
 
 def test_date_chunks_cover_the_range_without_overlap():
