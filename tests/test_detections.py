@@ -199,6 +199,35 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
     }
 
 
+def test_abandoned_temporary_file_is_ignored(monkeypatch, tmp_path):
+    landing = tmp_path / "landing"
+    extractions = landing / "extractions"
+    extractions.mkdir(parents=True)
+    partial = extractions / "_VIIRS_NOAA20_SP_2025-01-01_2025-01-05_2025-01-01.json.tmp"
+    partial.write_text(
+        '{"source": "firms", "product": "VIIRS_NOAA20_SP", "start_date": "2025-01-01"',
+        encoding="utf-8",
+    )
+    body = _csv(SP_COLUMNS, [SP_ROW])
+    calls: list[str] = []
+    monkeypatch.setattr(
+        requests,
+        "get",
+        _fake_get(calls, [_response(body)], availability=_availability(sp_end="2025-01-05")),
+    )
+
+    assert loaded_days(landing) == set()
+    paths = download_detections(
+        SECRET, BBOX, date(2025, 1, 1), date(2025, 1, 5), 0, landing
+    )
+
+    assert len(paths) == 1
+    assert len(_area_calls(calls)) == 1
+    record = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert record["row_count"] == 1
+    assert partial.exists()
+
+
 def test_empty_range_is_registered_and_not_requested_again(monkeypatch, tmp_path):
     body = _csv(SP_COLUMNS, [])
     calls: list[str] = []
