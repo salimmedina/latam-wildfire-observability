@@ -9,6 +9,7 @@ def test_config_covers_only_chile():
     config = load_config()
     assert config["catalog"] == "latam_wildfire"
     assert config["countries"] == ["CHL"]
+    assert config["firms_country"] == "Chile"
     assert config["bbox"] == [-76.0, -56.0, -66.0, -17.0]
     assert config["backfill_start"] == date(2025, 1, 1)
 
