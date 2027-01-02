@@ -16,4 +16,5 @@ Spec: `docs/specs/wildfire-pipeline.md`. Flujo de trabajo: `docs/agents/issue-tr
 - [ ] Limitaciones: detecciones no son incendios, días provisionales, Antofagasta y solo Chile
 - [ ] Atribución a NASA FIRMS, Open-Meteo y la fuente de las divisiones
 - [ ] `docs/architecture.md` coincide con lo construido
+- [ ] `docs/como-funciona.md` está completo y coincide con lo construido, y el README lo enlaza
 - [ ] Sin claves, emails ni datos del workspace

@@ -17,7 +17,7 @@ Un ticket, una rama, un PR hacia `main`.
 1. Comprobar que los PRs de los tickets que lo bloquean estén mergeados. Crear la rama que indica el ticket desde `main` actualizado. Excepción: el 01 usa `feature/wildfire-pipeline`, que ya existe.
 2. Implementar con commits pequeños. Sin `Co-Authored-By` ni otra atribución a Claude, tampoco en el PR.
 3. Subir la rama y probar en Databricks. `scripts/run_notebook.py` ejecuta notebooks desde la rama subida a GitHub y deja la carpeta Git del workspace en esa rama; su uso está en el propio archivo. `DATABRICKS_HOST` sale de `.env`, que nunca se sube.
-4. En el mismo PR, marcar los criterios cumplidos y cambiar el ticket a `Status: resolved`. Lo que solo se pueda comprobar después del merge queda sin marcar y se anota en `## Comments`.
+4. En el mismo PR, marcar los criterios cumplidos, actualizar `docs/como-funciona.md` con lo que cambió y cambiar el ticket a `Status: resolved`. Lo que solo se pueda comprobar después del merge queda sin marcar y se anota en `## Comments`.
 5. Abrir el PR. El usuario lo mergea con "Create a merge commit", para conservar los commits.
 
 ## When a skill says "publish to the issue tracker"
