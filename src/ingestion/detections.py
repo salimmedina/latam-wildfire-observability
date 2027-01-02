@@ -66,9 +66,7 @@ def download_detections(
             map_key, product, bbox, request_start, request_end
         )
         moment = datetime.now(timezone.utc)
-        moment_text = moment.isoformat(timespec="microseconds").replace(
-            "+00:00", "Z"
-        )
+        moment_text = moment.strftime("%Y%m%dT%H%M%S%fZ")
         name = (
             f"{product}_{request_start.isoformat()}_{request_end.isoformat()}_"
             f"{moment_text}.json"

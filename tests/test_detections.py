@@ -1,5 +1,6 @@
 """Pruebas de descarga de detecciones y registro de extracciones."""
 import json
+import re
 import traceback
 from datetime import date, datetime
 from pathlib import Path
@@ -118,6 +119,7 @@ def test_extraction_record_and_detection_file_match_csv(monkeypatch, tmp_path):
     assert detection_path.exists()
     assert detection_path.parent == landing / "detections"
     assert detection_path.name == record_path.name
+    assert re.fullmatch(r"[A-Za-z0-9_.-]+", record_path.name)
     detection_lines = detection_path.read_text(encoding="utf-8").splitlines()
     assert len(detection_lines) == record["row_count"]
     rows = [json.loads(line) for line in detection_lines]
