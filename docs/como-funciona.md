@@ -62,8 +62,8 @@ graph LR
     gold -.->|"consultas"| dash
 ```
 
-- **Landing** es la primera parada: un *volume*, una carpeta de archivos dentro del catálogo de Databricks. Ahí Python guarda en JSON lo que entregó cada API, exactamente igual a como llegó. Los archivos nunca se sobrescriben: cada descarga crea uno nuevo.
-- **Bronze** es ese mismo dato, ya consultable con SQL. Se carga con `COPY INTO`, la orden de Databricks que copia los archivos de landing a una tabla y recuerda cuáles ya copió. A cada fila solo se le suman dos columnas: `ingested_at`, el momento de la carga, y `source_file`, el archivo de donde salió.
+- **Landing** es la primera parada: un *volume*, una carpeta de archivos dentro del catálogo de Databricks. Ahí Python guarda en JSON lo que entregó cada API, exactamente igual a como llegó. Los archivos nunca se sobrescriben: cada descarga crea uno nuevo. Detecciones, clima y registros se ordenan en carpetas `<tabla>/<AAAA>/<MM>/` según el año y mes en que empieza cada petición —un tramo que cruza de mes queda en el mes en que empieza—, para que el volume no acumule miles de archivos sueltos y cada periodo se pueda revisar o limpiar por separado; `divisions/` queda plano porque es una sola referencia versionada.
+- **Bronze** es ese mismo dato, ya consultable con SQL. Se carga con `COPY INTO`, la orden de Databricks que copia los archivos de landing a una tabla y recuerda cuáles ya copió; usa `recursiveFileLookup` para recorrer las subcarpetas. A cada fila solo se le suman dos columnas: `ingested_at`, el momento de la carga, y `source_file`, el archivo de donde salió.
 - **Silver** (pendiente) limpiará y ubicará: elegirá la versión buena de cada día y asignará la división. Se construirá con `MERGE`, la orden que inserta lo nuevo, actualiza lo que cambió y borra lo que dejó de valer.
 - **Gold** (pendiente) agregará: una sola tabla ancha, una fila por día y división, rehecha completa cada vez.
 
@@ -98,14 +98,14 @@ Cuatro existen hoy. Las demás están en el plan.
 ### `bronze.detections` — la memoria de las descargas
 
 - **Qué guarda**: cada detección que ha entregado FIRMS. Una fila por línea de cada archivo descargado, con los valores tal cual, como texto, más `ingested_at` y `source_file`. Un mismo día aparece varias veces si se pidió varias veces: es el historial, no un error.
-- **De dónde sale**: de los archivos JSON de `landing/detections`, subidos con `COPY INTO`.
+- **De dónde sale**: de los archivos JSON de `landing/detections/<AAAA>/<MM>`, subidos con `COPY INTO`.
 - **Quién la usa**: hoy, consultas de control para comprobar las cargas. El uso de verdad llega con silver, que elegirá de aquí la versión vigente de cada día.
 - **Qué se rompería sin ella**: no se podría preguntar en SQL qué trajo cada descarga, ni comparar versiones de un mismo día, y silver no tendría fuente. Landing tendría los archivos, pero trabajar con ellos exigiría procesarlos a mano.
 
 ### `bronze.extractions` — el registro de las descargas
 
 - **Qué guarda**: una fila por descarga: fuente, producto, fechas pedidas, cuántas filas trajo, a qué archivo y cuándo (`extracted_at`), más `ingested_at` y `source_file`.
-- **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions`; su propio `COPY INTO` la sube a bronze.
+- **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions/<AAAA>/<MM>`; su propio `COPY INTO` la sube a bronze.
 - **Quién la usa**: Python relee estos registros (los archivos de landing, no la tabla) para calcular qué días faltan y no repetir descargas, tanto de detecciones como de clima. Silver los usará para elegir la versión más reciente de cada día y para ignorar descargas incompletas: un archivo de detecciones sin registro es una descarga que no terminó. Los controles de calidad (ticket 08) comprobarán que silver coincida con las extracciones vigentes.
 - **Qué se rompería sin ella**: un día sin detecciones sería indistinguible de un día que nunca se pidió, no se sabría qué falta pedir, y con varias descargas de un mismo día no habría forma de saber cuál es la última. No guarda datos del proyecto: guarda la historia de las descargas, y sin esa historia el resto no se puede interpretar.
 
@@ -119,7 +119,7 @@ Cuatro existen hoy. Las demás están en el plan.
 ### `bronze.weather` — el clima, tal cual llegó
 
 - **Qué guarda**: una fila por punto climático en cada descarga, no un día por fila: el identificador del punto y la respuesta de Open-Meteo, con sus números como texto. El clima de los días pedidos viene en listas, una por variable, en el orden de `daily.time`; abrirlas en una fila por día será trabajo de silver. Más `ingested_at` y `source_file`.
-- **De dónde sale**: Python pide a Open-Meteo el clima diario de los 19 puntos — una sola petición para todos, en tramos de hasta 92 días — y escribe una línea JSON por punto en `landing/weather`; su propio `COPY INTO` la sube a bronze.
+- **De dónde sale**: Python pide a Open-Meteo el clima diario de los 19 puntos — una sola petición para todos, en tramos de hasta 92 días — y escribe una línea JSON por punto en `landing/weather/<AAAA>/<MM>`; su propio `COPY INTO` la sube a bronze.
 - **Quién la usa**: hoy, consultas de control. Silver (ticket 07, pendiente) hará de aquí una fila por punto y día, con la extracción más reciente; gold promediará entre los puntos de cada división.
 - **Qué se rompería sin ella**: no habría contexto climático. El dashboard saldría sin clima, y rehacerlo exigiría repetir el backfill completo, unas 1.000 llamadas.
 
@@ -158,11 +158,11 @@ FIRMS entrega CSV, una línea por detección. Esta es la nuestra, reconstruida a
 
 ### Python la guarda, sin tocarla
 
-Python pide a FIRMS las detecciones dentro del rectángulo que cubre Chile y lee la respuesta como texto puro. Cada valor se guarda tal cual — `'-34.1082'`, `'14.23'`, con comillas — en una línea JSON por detección, dentro de `/Volumes/latam_wildfire/bronze/landing/detections/`. El nombre del archivo lleva el producto, las fechas pedidas y el momento de la descarga. Como el producto es NRT, que no trae `type`, Python la añade con valor null. Si la respuesta llegara con error o sin las columnas esperadas, no se escribe nada.
+Python pide a FIRMS las detecciones dentro del rectángulo que cubre Chile y lee la respuesta como texto puro. Cada valor se guarda tal cual — `'-34.1082'`, `'14.23'`, con comillas — en una línea JSON por detección, dentro de `/Volumes/latam_wildfire/bronze/landing/detections/2026/12/`. El nombre del archivo lleva el producto, las fechas pedidas y el momento de la descarga. Como el producto es NRT, que no trae `type`, Python la añade con valor null. Si la respuesta llegara con error o sin las columnas esperadas, no se escribe nada.
 
 ### El recibo
 
-Terminada la descarga, Python escribe una línea en `landing/extractions`: fuente `firms`, producto `VIIRS_NOAA20_NRT`, fechas pedidas, cuántas filas trajo, a qué archivo y el momento exacto del pedido (`extracted_at`). Ese registro existe para que un día sin detecciones no se confunda con un día que nunca se pidió, y para que se sepa cuál versión de cada día es la más reciente.
+Terminada la descarga, Python escribe una línea en `landing/extractions/2026/12`: fuente `firms`, producto `VIIRS_NOAA20_NRT`, fechas pedidas, cuántas filas trajo, a qué archivo y el momento exacto del pedido (`extracted_at`). Ese registro existe para que un día sin detecciones no se confunda con un día que nunca se pidió, y para que se sepa cuál versión de cada día es la más reciente.
 
 ### Bronze
 
@@ -219,7 +219,7 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 Dónde está todo:
 
 - Catálogo `latam_wildfire`. En el esquema `bronze`: `detections`, `extractions`, `divisions` y `weather`. Los esquemas `silver` y `gold` ya existen, sin tablas.
-- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con carpetas `detections/`, `extractions/`, `divisions/` y `weather/`.
+- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con `detections/<AAAA>/<MM>/`, `extractions/<AAAA>/<MM>/` y `weather/<AAAA>/<MM>/`, y `divisions/` plano.
 - Las cargas se ejecutan con los notebooks de `notebooks/01_bronze/`.
 
 Cuatro consultas útiles sobre detecciones y divisiones. Recuerda que los valores llegan como texto: se comparan con comillas.

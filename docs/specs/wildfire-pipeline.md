@@ -50,11 +50,12 @@ APIs ─Python→ landing (JSON) ─COPY INTO→ bronze ─MERGE→ silver ─CT
 - **Open-Meteo:** una línea por punto climático, con la respuesta original más el identificador del punto. Las siete variables se piden ya calculadas por día.
 - **Registro de extracciones:** al terminar cada descarga se escribe una línea con fuente, producto, fechas, cantidad de filas y archivo. Permite distinguir un día vacío de uno no descargado y saber qué falta pedir.
 - **Divisiones:** la referencia geográfica versionada en el repo, con sus puntos climáticos, también pasa por landing.
+- **Orden:** detecciones, clima y registros de extracciones se guardan en `<tabla>/<AAAA>/<MM>/` según el año y mes de la fecha `start` de la petición; un tramo que cruza de mes queda en el mes en que empieza. `divisions` queda plano.
 - Los archivos no se sobrescriben. Una recarga crea otro archivo.
 
 ### Bronze
 
-- `COPY INTO` desde landing, con `SELECT *` más `ingested_at` y `source_file`. Omite los archivos ya cargados y solo agrega filas.
+- `COPY INTO` desde landing, con `SELECT *` más `ingested_at` y `source_file` y `recursiveFileLookup` para leer las subcarpetas. Omite los archivos ya cargados y solo agrega filas.
 - Tablas: detecciones, clima, extracciones y divisiones.
 
 ### Silver

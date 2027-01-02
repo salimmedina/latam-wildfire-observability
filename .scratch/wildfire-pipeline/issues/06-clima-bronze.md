@@ -32,3 +32,4 @@ Open-Meteo: 600 llamadas por minuto, 5.000 por hora y 10.000 por día. El backfi
 - Para el 07: `daily` trae una lista por variable, en el orden de `daily.time`. Un punto y día aparece en varias extracciones: hay que elegir la de `extracted_at` más reciente, uniendo `extractions.file` con `weather.source_file`.
 - La espera fija de 15 segundos entre peticiones reemplaza al limitador. Con más puntos que los de Chile hay que revisarla.
 - Si se agregan puntos climáticos, sus días pasados no se piden solos: el registro es por día, no por punto.
+- Detecciones, clima y registros se guardan en `<tabla>/<AAAA>/<MM>/` según el año y mes de `start` de la petición, para no dejar un volume plano con miles de archivos y poder revisar o borrar por periodo; `divisions` sigue plano. `COPY INTO` necesita `FORMAT_OPTIONS ('recursiveFileLookup' = 'true')`: sin esa opción ignora las subcarpetas sin dar error (comprobado en Databricks; también funciona con archivos planos).
