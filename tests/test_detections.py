@@ -105,7 +105,7 @@ def test_extraction_record_and_detection_file_match_csv(monkeypatch, tmp_path):
 
     assert len(paths) == 1
     record_path = paths[0]
-    assert record_path.parent == landing / "extractions"
+    assert record_path.parent == landing / "extractions" / "2025" / "01"
     lines = record_path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     record = json.loads(lines[0])
@@ -121,7 +121,7 @@ def test_extraction_record_and_detection_file_match_csv(monkeypatch, tmp_path):
 
     detection_path = Path(record["file"])
     assert detection_path.exists()
-    assert detection_path.parent == landing / "detections"
+    assert detection_path.parent == landing / "detections" / "2025" / "01"
     assert detection_path.name == record_path.name
     assert re.fullmatch(r"[A-Za-z0-9_.-]+", record_path.name)
     detection_lines = detection_path.read_text(encoding="utf-8").splitlines()
@@ -172,7 +172,7 @@ def test_nrt_detection_file_has_null_type(monkeypatch, tmp_path):
 def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
     landing = tmp_path / "landing"
     assert loaded_days(landing, "firms", 1) == set()
-    extractions = landing / "extractions"
+    extractions = landing / "extractions" / "2025" / "01"
     extractions.mkdir(parents=True)
     (extractions / "firms.json").write_text(
         json.dumps(
@@ -209,7 +209,7 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
 
 def test_incomplete_extraction_day_is_requested_again(monkeypatch, tmp_path):
     landing = tmp_path / "landing"
-    extractions = landing / "extractions"
+    extractions = landing / "extractions" / "2025" / "01"
     extractions.mkdir(parents=True)
     (extractions / "firms.json").write_text(
         json.dumps(
@@ -219,7 +219,7 @@ def test_incomplete_extraction_day_is_requested_again(monkeypatch, tmp_path):
                 "start_date": "2025-01-01",
                 "end_date": "2025-01-05",
                 "row_count": 10,
-                "file": "/landing/detections/firms.json",
+                "file": "/landing/detections/2025/01/firms.json",
                 "extracted_at": "2025-01-03T12:00:00+00:00",
             }
         )
@@ -255,7 +255,7 @@ def test_incomplete_extraction_day_is_requested_again(monkeypatch, tmp_path):
 
 def test_abandoned_temporary_file_is_ignored(monkeypatch, tmp_path):
     landing = tmp_path / "landing"
-    extractions = landing / "extractions"
+    extractions = landing / "extractions" / "2025" / "01"
     extractions.mkdir(parents=True)
     partial = extractions / "_VIIRS_NOAA20_SP_2025-01-01_2025-01-05_2025-01-01.json.tmp"
     partial.write_text(
@@ -297,6 +297,7 @@ def test_empty_range_is_registered_and_not_requested_again(monkeypatch, tmp_path
     )
 
     assert len(first) == 1
+    assert first[0].parent == landing / "extractions" / "2025" / "01"
     record = json.loads(first[0].read_text(encoding="utf-8"))
     assert record["row_count"] == 0
     assert record["file"] is None
@@ -309,6 +310,44 @@ def test_empty_range_is_registered_and_not_requested_again(monkeypatch, tmp_path
 
     assert second == []
     assert len(_area_calls(calls)) == 1
+
+
+def test_second_run_does_not_repeat_requests_across_month_and_year_folders(
+    monkeypatch, tmp_path
+):
+    body = _csv(SP_COLUMNS, [SP_ROW])
+    calls: list[str] = []
+    monkeypatch.setattr(
+        requests,
+        "get",
+        _fake_get(
+            calls,
+            [_response(body)] * 6,
+            availability=_availability(
+                sp_start="2025-12-01",
+                sp_end="2026-01-05",
+                nrt_start="2025-12-01",
+                nrt_end="2026-01-05",
+            ),
+        ),
+    )
+    landing = tmp_path / "landing"
+
+    first = download_detections(
+        SECRET, BBOX, date(2025, 12, 28), date(2026, 1, 2), 0, landing
+    )
+
+    assert len(first) == 2
+    assert first[0].parent == landing / "extractions" / "2025" / "12"
+    assert first[1].parent == landing / "extractions" / "2026" / "01"
+    assert len(_area_calls(calls)) == 2
+
+    second = download_detections(
+        SECRET, BBOX, date(2025, 12, 28), date(2026, 1, 2), 0, landing
+    )
+
+    assert second == []
+    assert len(_area_calls(calls)) == 2
 
 
 def test_interrupted_run_resumes_with_missing_days_and_reload(monkeypatch, tmp_path):
@@ -331,8 +370,9 @@ def test_interrupted_run_resumes_with_missing_days_and_reload(monkeypatch, tmp_p
             SECRET, BBOX, date(2025, 1, 1), date(2025, 1, 8), 5, landing
         )
 
-    first_records = sorted((landing / "extractions").glob("*.json"))
+    first_records = sorted((landing / "extractions").rglob("*.json"))
     assert len(first_records) == 1
+    assert first_records[0].parent == landing / "extractions" / "2025" / "01"
     first_record = json.loads(first_records[0].read_text(encoding="utf-8"))
     assert first_record["start_date"] == "2025-01-01"
     assert first_record["end_date"] == "2025-01-05"
@@ -344,6 +384,7 @@ def test_interrupted_run_resumes_with_missing_days_and_reload(monkeypatch, tmp_p
     )
 
     assert len(resumed) == 1
+    assert resumed[0].parent == landing / "extractions" / "2025" / "01"
     resumed_record = json.loads(resumed[0].read_text(encoding="utf-8"))
     assert resumed_record["start_date"] == "2025-01-04"
     assert resumed_record["end_date"] == "2025-01-08"
@@ -366,8 +407,8 @@ def test_last_five_days_are_reloaded_into_new_files(monkeypatch, tmp_path):
     )
 
     assert len(first) == 2
-    old_extractions = sorted((landing / "extractions").glob("*.json"))
-    old_detections = sorted((landing / "detections").glob("*.json"))
+    old_extractions = sorted((landing / "extractions").rglob("*.json"))
+    old_detections = sorted((landing / "detections").rglob("*.json"))
     old_contents = {
         path: path.read_text(encoding="utf-8")
         for path in old_extractions + old_detections
@@ -390,8 +431,8 @@ def test_last_five_days_are_reloaded_into_new_files(monkeypatch, tmp_path):
     for path, content in old_contents.items():
         assert path.exists()
         assert path.read_text(encoding="utf-8") == content
-    assert len(list((landing / "extractions").glob("*.json"))) == 3
-    assert len(list((landing / "detections").glob("*.json"))) == 3
+    assert len(list((landing / "extractions").rglob("*.json"))) == 3
+    assert len(list((landing / "detections").rglob("*.json"))) == 3
 
 
 def test_end_is_capped_at_last_nrt_day(monkeypatch, tmp_path):

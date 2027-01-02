@@ -36,6 +36,16 @@ def test_sql_statements_renders_load_table_template():
     assert "/Volumes/mi_catalogo/bronze/landing/divisions" in statements[1]
 
 
+def test_load_table_reads_subfolders_with_recursive_file_lookup():
+    statement = sql_statements(
+        "sql/bronze/load_table.sql", catalog="mi_catalogo", table="detections"
+    )[1]
+    file_format = statement.index("FILEFORMAT = JSON")
+    format_options = statement.index("FORMAT_OPTIONS ('recursiveFileLookup' = 'true')")
+    copy_options = statement.index("COPY_OPTIONS ('mergeSchema' = 'true')")
+    assert file_format < format_options < copy_options
+
+
 def test_date_chunks_cover_the_range_without_overlap():
     assert date_chunks(date(2025, 1, 1), date(2025, 1, 7), 5) == [
         (date(2025, 1, 1), date(2025, 1, 5)),
