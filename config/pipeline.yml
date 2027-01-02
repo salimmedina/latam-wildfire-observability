@@ -2,6 +2,7 @@
 catalog: latam_wildfire
 bbox: [-76.0, -56.0, -66.0, -17.0]  # oeste, sur, este, norte
 countries: [CHL]
+firms_country: Chile  # nombre del país en FIRMS, para el archivo anual
 backfill_start: 2025-01-01
 base_year: 2025
 reload_days: 5

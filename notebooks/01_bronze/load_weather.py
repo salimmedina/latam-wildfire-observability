@@ -67,6 +67,6 @@ landing_files = (
     else 0
 )
 dbutils.notebook.exit(
-    f"peticiones {len(records)}, filas weather {table_rows['weather']}, "
+    f"extracciones nuevas {len(records)}, filas weather {table_rows['weather']}, "
     f"filas extractions {table_rows['extractions']}, archivos en landing {landing_files}"
 )
