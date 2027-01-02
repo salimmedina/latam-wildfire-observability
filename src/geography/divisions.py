@@ -1,10 +1,9 @@
-"""Divisiones administrativas de LATAM, puntos climáticos y asignación de detecciones."""
+"""Divisiones administrativas de LATAM y puntos climáticos."""
 from __future__ import annotations
 
 import json
 import math
 from pathlib import Path
-from typing import Iterable
 
 import numpy as np
 import pandas as pd
@@ -16,7 +15,6 @@ from src.utils.common import ROOT
 
 DEFAULT_DIVISIONS_PATH = ROOT / "data" / "latam_divisions.geojson"
 WEATHER_POINT_AREA_KM2 = 100_000.0
-FALLBACK_MAX_DEGREES = 0.01
 EARTH_RADIUS_KM = 6371.0088
 
 _DIVISION_COLUMNS = [
@@ -80,10 +78,7 @@ def load_divisions(path: str | Path = DEFAULT_DIVISIONS_PATH) -> pd.DataFrame:
                 "geometry": shape(feature["geometry"]),
             }
         )
-    frame = pd.DataFrame.from_records(records, columns=_DIVISION_COLUMNS)
-    mask = payload.get("out_of_scope_land")
-    frame.attrs["out_of_scope_land"] = shape(mask) if mask else None
-    return frame
+    return pd.DataFrame.from_records(records, columns=_DIVISION_COLUMNS)
 
 
 def _van_der_corput(indices: np.ndarray, base: int) -> np.ndarray:
@@ -198,101 +193,3 @@ def weather_points(divisions: pd.DataFrame) -> pd.DataFrame:
                 }
             )
     return pd.DataFrame(rows, columns=_WINDOW_COLUMNS)
-
-
-def assign_divisions(
-    df: pd.DataFrame,
-    divisions: pd.DataFrame,
-    countries: Iterable[str] | None = None,
-) -> pd.DataFrame:
-    """Agrega country_code y division_id y descarta puntos fuera del alcance."""
-    missing = [column for column in ("latitude", "longitude") if column not in df.columns]
-    if missing:
-        raise ValueError(f"Faltan columnas: {', '.join(missing)}")
-
-    mask = divisions.attrs.get("out_of_scope_land")
-    if countries is not None:
-        allowed = {countries} if isinstance(countries, str) else set(countries)
-        selected = divisions["country_code"].isin(allowed)
-        active = divisions.loc[selected].sort_values("division_id", kind="stable")
-        other_geometries = divisions.loc[~selected, "geometry"].to_numpy()
-    else:
-        active = divisions.sort_values("division_id", kind="stable")
-        other_geometries = None
-
-    row_count = len(df)
-    assigned = np.full(row_count, -1, dtype=int)
-    active_geometries = active["geometry"].to_numpy()
-    active_ids = active["division_id"].to_numpy()
-    active_codes = active["country_code"].to_numpy()
-
-    if row_count and len(active_geometries):
-        latitude = df["latitude"].to_numpy(dtype=float)
-        longitude = df["longitude"].to_numpy(dtype=float)
-        valid_local = np.flatnonzero(np.isfinite(latitude) & np.isfinite(longitude))
-        tree = shapely.STRtree(active_geometries)
-
-        if len(valid_local):
-            points = shapely.points(longitude[valid_local], latitude[valid_local])
-            pairs = tree.query(points, predicate="intersects")
-            if pairs.size:
-                point_indices = pairs[0]
-                tree_indices = pairs[1]
-                order = np.lexsort((tree_indices, point_indices))
-                sorted_points = point_indices[order]
-                sorted_trees = tree_indices[order]
-                first = np.empty(sorted_points.shape[0], dtype=bool)
-                first[0] = True
-                first[1:] = sorted_points[1:] != sorted_points[:-1]
-                assigned[valid_local[sorted_points[first]]] = sorted_trees[first]
-
-            valid_mask = np.zeros(row_count, dtype=bool)
-            valid_mask[valid_local] = True
-            unassigned_rows = np.flatnonzero(valid_mask & (assigned < 0))
-            if len(unassigned_rows):
-                candidate_points = shapely.points(
-                    longitude[unassigned_rows], latitude[unassigned_rows]
-                )
-                keep = np.ones(len(unassigned_rows), dtype=bool)
-                if mask is not None and not mask.is_empty:
-                    keep &= ~np.asarray(shapely.intersects(mask, candidate_points))
-                if other_geometries is not None and len(other_geometries):
-                    other_tree = shapely.STRtree(other_geometries)
-                    other_pairs = other_tree.query(candidate_points, predicate="intersects")
-                    if other_pairs.size:
-                        in_other = np.zeros(len(unassigned_rows), dtype=bool)
-                        in_other[other_pairs[0]] = True
-                        keep &= ~in_other
-                if np.any(keep):
-                    fallback_rows = unassigned_rows[keep]
-                    fallback_points = candidate_points[keep]
-                    nearest_indices, nearest_distances = tree.query_nearest(
-                        fallback_points,
-                        max_distance=FALLBACK_MAX_DEGREES,
-                        return_distance=True,
-                        all_matches=True,
-                    )
-                    if nearest_indices.size:
-                        within = nearest_distances <= FALLBACK_MAX_DEGREES
-                        point_indices = nearest_indices[0][within]
-                        tree_indices = nearest_indices[1][within]
-                        if len(point_indices):
-                            order = np.lexsort((tree_indices, point_indices))
-                            sorted_points = point_indices[order]
-                            sorted_trees = tree_indices[order]
-                            first = np.empty(sorted_points.shape[0], dtype=bool)
-                            first[0] = True
-                            first[1:] = sorted_points[1:] != sorted_points[:-1]
-                            assigned[fallback_rows[sorted_points[first]]] = sorted_trees[first]
-
-    keep_rows = assigned >= 0
-    codes = np.full(row_count, None, dtype=object)
-    ids = np.full(row_count, None, dtype=object)
-    if np.any(keep_rows):
-        codes[keep_rows] = active_codes[assigned[keep_rows]]
-        ids[keep_rows] = active_ids[assigned[keep_rows]]
-
-    out = df.copy()
-    out["country_code"] = codes
-    out["division_id"] = ids
-    return out.loc[keep_rows].copy()

@@ -1,16 +1,10 @@
-"""Pruebas de ingestión FIRMS y constructores de bronze."""
-from datetime import date, datetime
+"""Pruebas de ingestión FIRMS."""
+from datetime import date
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from src.bronze.load_bronze import (
-    DETECTION_COLUMNS,
-    LOG_COLUMNS,
-    detection_rows,
-    log_rows,
-)
 from src.ingestion.nasa_firms_api import (
     NRT_COLUMNS,
     PRODUCT_NRT,
@@ -220,65 +214,3 @@ def test_plan_requests_raises_if_day_not_covered():
     }
     with pytest.raises(ValueError):
         plan_requests(date(2025, 1, 1), date(2025, 1, 5), availability)
-
-
-def test_detection_rows_adds_bronze_metadata():
-    source = _source_df()
-    ingested_at = datetime(2025, 1, 4, 5, 6, 7)
-    bronze = detection_rows(source, PRODUCT_SP, "batch-1", ingested_at)
-
-    assert list(bronze.columns) == DETECTION_COLUMNS
-    assert len(bronze) == 3
-    assert bronze["product"].tolist() == [PRODUCT_SP] * 3
-    assert bronze["batch_id"].tolist() == ["batch-1"] * 3
-    assert bronze["ingested_at"].tolist() == [pd.Timestamp(ingested_at)] * 3
-    assert bronze.loc[0, "acq_time"] == "256"
-    assert bronze.loc[0, "type"] == "1"
-    assert "product" not in source.columns
-
-
-def test_detection_rows_nrt_without_type_and_empty():
-    source = _source_df().drop(columns=["type"])
-    bronze = detection_rows(
-        source, PRODUCT_NRT, "batch-2", datetime(2025, 1, 4)
-    )
-    assert list(bronze.columns) == DETECTION_COLUMNS
-    assert bronze["type"].tolist() == [None, None, None]
-
-    empty = detection_rows(
-        source.iloc[0:0], PRODUCT_NRT, "batch-3", datetime(2025, 1, 4)
-    )
-    assert empty.empty
-    assert list(empty.columns) == DETECTION_COLUMNS
-    assert pd.api.types.is_datetime64_any_dtype(empty["ingested_at"])
-
-
-def test_log_rows_counts_every_requested_day_including_zero():
-    source = _source_df()
-    ingested_at = datetime(2025, 1, 4, 5, 6, 7)
-    log = log_rows(
-        source, PRODUCT_SP, date(2025, 1, 1), date(2025, 1, 4),
-        "batch-1", ingested_at,
-    )
-
-    assert list(log.columns) == LOG_COLUMNS
-    assert log["acq_date"].tolist() == [
-        date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 3), date(2025, 1, 4)
-    ]
-    assert log["row_count"].tolist() == [2, 0, 1, 0]
-    assert log["product"].tolist() == [PRODUCT_SP] * 4
-    assert log["batch_id"].tolist() == ["batch-1"] * 4
-    assert log["ingested_at"].tolist() == [pd.Timestamp(ingested_at)] * 4
-    assert log["row_count"].dtype == "int64"
-
-
-def test_log_rows_empty_day():
-    source = _source_df().iloc[0:0]
-    log = log_rows(
-        source, PRODUCT_NRT, date(2025, 1, 10), date(2025, 1, 10),
-        "batch-9", datetime(2025, 1, 11),
-    )
-    assert len(log) == 1
-    assert log.loc[0, "acq_date"] == date(2025, 1, 10)
-    assert log.loc[0, "row_count"] == 0
-    assert log.loc[0, "product"] == PRODUCT_NRT
