@@ -1,8 +1,19 @@
 # Pruebas manuales en Databricks
 
-Guía para que ejecutes tú mismo los notebooks y compruebes lo mismo que comprueba el coordinador: que las cargas de bronze funcionan y que repetirlas no duplica. Hoy están listos el setup y las tres cargas de bronze; silver y gold siguen pendientes (sección 4). Esta guía se actualiza con cada ticket que agrega o cambia notebooks.
+Guía para que ejecutes tú mismo los notebooks y compruebes lo mismo que comprueba el coordinador: que las cargas de bronze funcionan y que repetirlas no duplica. La carga completa ya está hecha: 2025 vino del archivo anual de la NASA y desde 2026 hasta hoy de la API; el clima está completo. Silver y gold siguen pendientes (sección 4). Esta guía se actualiza con cada ticket que agrega o cambia notebooks.
 
-Todo ocurre en el catálogo `latam_wildfire` del mismo workspace que usa el coordinador: las tablas ya traen lo cargado hasta hoy. Los archivos descargados (landing) viven en `/Volumes/latam_wildfire/bronze/landing/`, en carpetas `<tabla>/<AAAA>/<MM>/` (`divisions` queda plano). El porqué de cada decisión está en `docs/como-funciona.md`.
+Todo ocurre en el catálogo `latam_wildfire` del mismo workspace que usa el coordinador. Los archivos descargados (landing) viven en `/Volumes/latam_wildfire/bronze/landing/`, en carpetas `<tabla>/<AAAA>/<MM>/` (`divisions` queda plano). El porqué de cada decisión está en `docs/como-funciona.md`.
+
+## Resumen
+
+| Orden | Notebook | Campos | Si se repite |
+|---|---|---|---|
+| 1 | `notebooks/00_setup/create_unity_catalog` | — | Nada: todo es `IF NOT EXISTS` |
+| 2 | `notebooks/01_bronze/load_divisions` | — | Nada: el archivo es el mismo y `COPY INTO` lo salta |
+| 3 | `notebooks/01_bronze/load_detections` | `start_date`, `end_date`; vacíos = 2025-01-01 → hoy | Solo los últimos 5 días disponibles y lo que falte o ya tenga SP: 1-2 extracciones, filas nuevas |
+| 4 | `notebooks/01_bronze/load_weather` | `start_date`, `end_date`; vacíos = 2025-01-01 → ayer | Los últimos ~13 días: 1 extracción de 19 filas |
+
+Con la preparación de la sección 1 hecha, basta ejecutar los cuatro en ese orden: abrir, conectar, ejecutar todas las celdas y leer la línea del final.
 
 ## 1. Preparación, una vez
 
@@ -22,7 +33,7 @@ Todo ocurre en el catálogo `latam_wildfire` del mismo workspace que usa el coor
 
 ## 3. Bronze, en orden
 
-Ejecuta en este orden: divisiones, detecciones, clima. Cada notebook descarga a landing, sube lo nuevo a bronze con `COPY INTO` y al final muestra una línea de resumen en un cuadro al pie del notebook. Los widgets se escriben arriba del notebook: pon el valor y pulsa Enter.
+Ejecuta en este orden: divisiones, detecciones, clima. Cada notebook descarga a landing, sube lo nuevo a bronze con `COPY INTO` y al final muestra una línea de resumen al pie del notebook. Los widgets se escriben arriba: pon el valor y pulsa Enter.
 
 ### 3.1 Divisiones: `notebooks/01_bronze/load_divisions`
 
@@ -32,7 +43,7 @@ Ejecuta en este orden: divisiones, detecciones, clima. Cada notebook descarga a 
 
 **Al terminar muestra:** `latam_wildfire.bronze.divisions: 16 filas totales; divisions_<hash>.json: 16 divisiones, 19 puntos climáticos; Santiago en ['CL-RM'], océano en 0 divisiones`
 
-**Qué esperar la 2ª vez.** Exactamente lo mismo. El nombre del archivo es un hash del contenido: si la referencia geográfica del repo no cambió, no se escribe archivo nuevo y `COPY INTO` no tiene nada que cargar. Solo si la referencia cambia aparece un archivo nuevo (otro hash) y se suman 16 filas: bronze conserva las dos versiones a propósito.
+**Qué esperar al repetir.** Exactamente lo mismo. El nombre del archivo es un hash del contenido: si la referencia geográfica del repo no cambió, no se escribe archivo nuevo y `COPY INTO` no tiene nada que cargar. Solo si la referencia cambia aparece un archivo nuevo (otro hash) y se suman 16 filas: bronze conserva las dos versiones a propósito.
 
 **Comprobación:**
 
@@ -46,16 +57,13 @@ Esperado: un solo archivo, con 16 filas. Después de repetir: sigue habiendo uno
 
 ### 3.2 Detecciones: `notebooks/01_bronze/load_detections`
 
-**Qué hace.** Pide a NASA FIRMS las detecciones de VIIRS NOAA-20 para los días pendientes entre `start_date` y `end_date`: los que faltan del rango y los últimos 5 días. Descarga en lotes de hasta 5 días; cada lote es un archivo JSON en landing, una línea por detección, con los valores tal cual, como texto. Cada pedido deja su registro en `extractions`: producto, fechas, filas, archivo y momento. Un día sin detecciones también se registra (0 filas, sin archivo) para no volver a pedirlo. Al final sube lo nuevo a `bronze.detections` y `bronze.extractions`.
+**Qué hace.** Trae las detecciones de VIIRS NOAA-20 de los días pendientes entre `start_date` y `end_date`, sin que descargues ni subas nada a mano. 2025 ya está cargado desde el archivo anual por país de la NASA: un solo archivo SP con las 25.195 detecciones del año, del 1 de enero al 31 de diciembre. Desde 2026 los días se piden a la API — como máximo 5 días por petición — y cada tramo continuo del mismo producto y mes se guarda en un solo archivo: un archivo por mes, con SP hasta el 2026-09-30 y NRT después. Si el archivo anual de un año aún no existe, ese año se pide por la API. Cada extracción deja su registro en `extractions`: producto, fechas, filas, archivo y momento; un tramo sin detecciones se registra igual (0 filas, sin archivo). Al final sube lo nuevo a `bronze.detections` y `bronze.extractions`.
 
-**Widgets.** `start_date` y `end_date`, formato `YYYY-MM-DD`:
+**Widgets.** `start_date` y `end_date`, formato `YYYY-MM-DD`. Para probar, déjalos vacíos: desde 2025-01-01 hasta hoy, recortado al último día disponible en FIRMS.
 
-- Los dos vacíos: desde 2025-01-01 hasta hoy, recortado al último día disponible en FIRMS. Ojo: eso es la carga completa (ticket 09), más de un centenar de pedidos; no la lances desde esta guía.
-- Prueba corta: `start_date` `2026-12-15` y `end_date` `2026-12-24`, días aún no descargados. Ejecútala dos veces tal cual.
+**Al terminar muestra:** `extracciones nuevas N, filas detections X, filas extractions Y, archivos en landing Z`. N es de esta corrida; X e Y son los totales de cada tabla; Z son todos los archivos de landing, de cualquier tabla. La carga completa (primera corrida del 2 de enero de 2027) dejó 14 extracciones y 76.863 filas de detecciones; entre detecciones y clima, 22 registros y 45 archivos en landing.
 
-**Al terminar muestra:** `peticiones N, filas detections X, filas extractions Y, archivos en landing Z`. N cuenta solo esta corrida; X e Y son las filas totales de cada tabla; Z son todos los archivos de landing, de cualquier tabla. Con la prueba corta, la 1ª vez son `peticiones 2` (días 15-19 y 20-24, un archivo por petición).
-
-**Qué esperar la 2ª vez.** `peticiones 1`: solo se vuelven a pedir los últimos 5 días contados desde el `end_date` usado, también si es una fecha pasada. Ese pedido agrega un archivo de datos nuevo (sus filas se suman a `bronze.detections`), +1 registro en `extractions` y +2 archivos en landing (el de datos y el registro). El resto no se pide: un día ya descargado cuenta como cargado si al descargarlo ya había terminado (UTC), y un día que solo está en NRT se vuelve a pedir únicamente cuando su SP está disponible.
+**Qué esperar al repetir.** `extracciones nuevas 1`, o 2 si los últimos 5 días disponibles cruzan de mes: la carga completa ya está hecha, así que solo se re-piden esos días, más los que falten o que, estando en NRT, ya tengan su SP disponible. Cada extracción nueva suma su archivo de datos, sus filas en `bronze.detections`, +1 registro y +2 archivos en landing. Dos aclaraciones sobre las cifras: incluyen detecciones en zonas de países vecinos, porque el rectángulo de la API es más ancho que Chile, y así quedarán hasta que silver las descarte (ticket 04); y crecen con los días nuevos y con cada repetición, a propósito.
 
 **Comprobación:**
 
@@ -66,20 +74,17 @@ GROUP BY acq_date
 ORDER BY acq_date;
 ```
 
-Esperado: tras la 1ª corrida, cada día con su archivo; tras repetir, solo los días del tramo recargado (los últimos 5 desde `end_date`) suman un archivo más. `acq_date` es texto, pero ordena bien porque es ISO.
+Esperado: cada día en el archivo de su mes; tras repetir, los días recargados aparecen en dos. `acq_date` es texto, pero ordena bien porque es ISO.
 
 ### 3.3 Clima: `notebooks/01_bronze/load_weather`
 
-**Qué hace.** Pide a Open-Meteo el clima diario ERA5 de los 19 puntos, todos juntos en una sola petición por tramo de hasta 92 días. Cada tramo es un archivo JSON en landing, una línea por punto con la respuesta tal cual: los números como texto y cada variable como una lista con un valor por día. Cada petición deja su registro en `extractions` (`row_count` = 19: cuenta puntos, no días). Al final sube lo nuevo a `bronze.weather` y `bronze.extractions`. El clima ya está completo, del 2025-01-01 al 2027-01-01 sin huecos; los últimos días llegan con valores vacíos hasta que ERA5 los publica.
+**Qué hace.** Pide a Open-Meteo el clima diario ERA5 de los 19 puntos, todos juntos en una petición por tramo de hasta 92 días; cada tramo es una extracción. El archivo JSON de landing trae una línea por punto con la respuesta tal cual: los números como texto y cada variable como una lista con un valor por día. El registro en `extractions` lleva `row_count` = 19: cuenta puntos, no días. Al final sube lo nuevo a `bronze.weather` y `bronze.extractions`. El clima está completo del 2025-01-01 al 2027-01-01, sin huecos; los últimos días llegan con valores vacíos hasta que ERA5 los publica.
 
-**Widgets.** `start_date` y `end_date`, formato `YYYY-MM-DD`:
+**Widgets.** `start_date` y `end_date`, formato `YYYY-MM-DD`. Para probar, déjalos vacíos: desde 2025-01-01 hasta ayer (nunca pide el día en curso).
 
-- Los dos vacíos: desde 2025-01-01 hasta hoy, recortado a ayer (nunca pide el día en curso).
-- Prueba de repetición: 1ª vez con `end_date` `2025-06-30` (start vacío); 2ª vez con los dos vacíos.
+**Al terminar muestra:** `extracciones nuevas N, filas weather X, filas extractions Y, archivos en landing Z` (N de esta corrida, el resto totales). La carga completa dejó 8 extracciones y 152 filas (8 × 19).
 
-**Al terminar muestra:** `peticiones N, filas weather X, filas extractions Y, archivos en landing Z` (acumulados, como en detecciones).
-
-**Qué esperar.** 1ª vez: `peticiones 0`, no cambia nada; ese tramo ya está cargado y se descargó con antigüedad. 2ª vez: `peticiones 1`; un día solo cuenta como cargado cuando una descarga lo trajo con 14 días de antigüedad (`weather_reload_days`), porque ERA5 publica con unos 5 días de retraso, así que los últimos ~13 días se siguen pidiendo. Esa petición agrega un archivo de 19 líneas, +1 registro y +2 archivos en landing.
+**Qué esperar al repetir.** `extracciones nuevas 1`: un día solo cuenta como cargado cuando una descarga lo trajo con 14 días de antigüedad (`weather_reload_days`), porque ERA5 publica con unos 5 días de retraso, así que los últimos ~13 días se siguen pidiendo. Esa extracción suma un archivo de 19 líneas, +1 registro y +2 archivos en landing.
 
 **Comprobación:**
 
@@ -90,28 +95,25 @@ GROUP BY source_file
 ORDER BY source_file;
 ```
 
-Esperado: cada archivo con 19 filas. Tras la 2ª prueba aparece un archivo nuevo, también con 19.
+Esperado: cada archivo con 19 filas. Tras repetir aparece un archivo nuevo, también con 19.
 
 ## 4. Silver, Gold y pipeline completo (pendiente)
 
 No hay notebooks de silver ni gold todavía; cuando existan, esta sección dirá cómo ejecutarlos y qué comprobar. No inventes rutas: los tickets dicen qué vendrá.
 
-- **Silver, detecciones** — pendiente, ticket 04 (`.scratch/wildfire-pipeline/issues/04-detecciones-silver.md`): una fila por detección vigente, con su división y las fuentes estáticas marcadas.
+- **Silver, detecciones** — pendiente, ticket 04 (`.scratch/wildfire-pipeline/issues/04-detecciones-silver.md`): una fila por detección vigente, con su división y las fuentes estáticas marcadas; descarta lo de fuera de Chile.
 - **Gold, tabla diaria** — pendiente, ticket 05 (`.scratch/wildfire-pipeline/issues/05-gold-diaria.md`): una fila por día y división en `gold.wildfire_daily`.
 - **Clima en silver y gold** — pendiente, ticket 07 (`.scratch/wildfire-pipeline/issues/07-clima-gold.md`): `silver.weather_daily` y el clima promediado por división en la tabla ancha.
-- **Pipeline completo** — pendiente: controles de calidad (ticket 08), carga completa de 2025-2026 (ticket 09), job diario (ticket 10) y dashboards (tickets 11 y 12).
+- **Pipeline completo** — pendiente: controles de calidad (ticket 08), carga completa hasta gold y comparación con la versión anterior (ticket 09), job diario (ticket 10) y dashboards (tickets 11 y 12).
 
 ## 5. Qué significa que no se duplica
 
-Bronze es la memoria de las descargas, no la cifra final. Esto es lo que hace el código (`sql/bronze/load_table.sql`, `src/ingestion/pending_days.py`, `detections.py`, `weather.py`, `extractions.py`):
+Bronze garantiza una cosa: un archivo no se carga dos veces, porque `COPY INTO` recuerda cuáles ya copió (`sql/bronze/load_table.sql`). Que una misma detección no aparezca dos veces en las cifras lo garantizará silver (ticket 04), que se quedará con la última versión de cada día. Mientras tanto, las filas se repiten a propósito:
 
-- **Repetir `COPY INTO` no agrega filas: cada archivo se carga una vez.** La tabla recuerda qué archivos ya copió; repetir la celda no agrega nada.
 - **Repetir `load_divisions` no agrega filas.** El archivo es el mismo (hash del contenido) y `COPY INTO` lo salta.
-- **Repetir `load_detections` o `load_weather` SÍ agrega filas a bronze, a propósito.** Los días recientes se vuelven a pedir y cada descarga es un archivo nuevo; un archivo nuevo son filas nuevas.
-  - En detecciones, los últimos 5 días (`reload_days`) se cuentan desde el `end_date` usado, también si es una fecha pasada. Lo demás no se repite (salvo un día pedido antes de que terminara su UTC, o con SP disponible y cargado solo en NRT: esos se vuelven a pedir).
-  - En clima, se vuelve a pedir lo descargado con menos de 14 días de antigüedad (y lo que nunca se ha pedido); el resto no se pide más, aunque haya llegado vacío: a los 14 días, un vacío es permanente.
-- **Silver (pendiente, ticket 04) se quedará con la última versión de cada día.** Las repeticiones de bronze no llegan a las cifras finales.
-- **Por eso la comprobación correcta no es «el total no cambia».** El total de bronze crece a propósito. Lo que debe cumplirse es lo de la sección 6.
+- **Repetir `load_detections` agrega filas por tres causas.** Los últimos 5 días disponibles se vuelven a pedir siempre, contados desde el `end_date` usado, también si es una fecha pasada; un día pedido antes de que terminara su UTC no cuenta como cargado y se vuelve a pedir; y un día cargado como NRT se vuelve a pedir cuando su SP ya está disponible. Cada descarga es un archivo nuevo, y un archivo nuevo son filas nuevas.
+- **Repetir `load_weather` agrega filas.** Se vuelve a pedir lo descargado con menos de 14 días de antigüedad. El resto no se pide más, aunque haya llegado vacío: a los 14 días, un vacío es permanente.
+- **Por eso la comprobación correcta no es «el total no cambia»**: el total de bronze crece a propósito. Lo que debe cumplirse es lo de la sección 6.
 
 ## 6. Consultas de comprobación de bronze
 
@@ -157,7 +159,7 @@ GROUP BY source_file
 HAVING count(DISTINCT ingested_at) > 1;
 ```
 
-**(c) Ninguna fila sin registro de extracción.** Esperado: 0 filas. (Divisiones no entra: no viene de una API y no tiene registro.) Atraparía una descarga interrumpida después de escribir el archivo de datos pero antes del registro: el día se volvería a pedir y silver ignorará ese archivo cuando exista.
+**(c) Ninguna fila sin registro de extracción.** Esperado: 0 filas. (Divisiones no entra: no viene de una API y no tiene registro.) Atraparía una descarga interrumpida después de escribir el archivo de datos pero antes del registro: el día se volvería a pedir y silver no usará ese archivo.
 
 ```sql
 SELECT 'detections' AS tabla, d.source_file, count(*) AS filas
@@ -199,19 +201,19 @@ WHERE c.dia IS NULL
 ORDER BY d.dia;
 ```
 
-Esperado hoy: los días aún no descargados. De detecciones solo está cargada la muestra (fines de diciembre de 2026) y lo que añadan tus pruebas, así que son casi todos. Tras la carga completa (ticket 09): 0 filas.
+Esperado: 0 filas; la carga completa ya cubrió desde el 2025-01-01 hasta el último día pedido. Si aparece un día, esa fecha no se ha pedido todavía o algo falló.
 
-**(e) Detecciones vigentes:** cada día contado solo desde la última extracción que lo trajo. Esa es la versión que heredará silver (ticket 04; hoy la más reciente coincide con la que manda, porque la SP llega meses después que la NRT).
+**(e) Detecciones vigentes:** cada día contado solo desde la última extracción que lo cubre. Esa es la versión que heredará silver (ticket 04). La última extracción puede no tener archivo, si trajo 0 filas: el día queda sin detecciones, no con las de una versión vieja; el `struct` conserva ese null.
 
 ```sql
 WITH por_dia AS (
   SELECT explode(sequence(to_date(start_date), to_date(end_date), interval 1 day)) AS dia,
          file, extracted_at
   FROM latam_wildfire.bronze.extractions
-  WHERE source = 'firms' AND file IS NOT NULL
+  WHERE source = 'firms'
 ),
 vigente AS (
-  SELECT dia, max_by(file, extracted_at) AS file
+  SELECT dia, max_by(struct(file), extracted_at).file AS file
   FROM por_dia
   GROUP BY dia
 )
@@ -222,15 +224,16 @@ JOIN latam_wildfire.bronze.detections d
  AND to_date(d.acq_date) = v.dia;
 ```
 
-Esperado: un número que entre dos corridas seguidas queda igual o casi igual; la NASA puede corregir o completar los días recién recargados. Hoy cuenta solo los días con muestra cargada. Tras la carga completa (ticket 09): [[DATO: total de detecciones vigentes de la carga completa]]. Para ver qué días cambiaron, cambia el `SELECT` final por `SELECT v.dia, count(*) AS detecciones ... GROUP BY v.dia ORDER BY v.dia`.
+Esperado: 76.863 tras la carga completa (2 de enero de 2027); entre dos corridas seguidas queda igual o casi igual, porque la NASA puede corregir los días recién recargados, y crece con los días nuevos. Incluye detecciones en zonas de países vecinos (el rectángulo de la API) hasta que silver las descarte. Un día puede no tener detecciones: 2025-06-16 y 2025-07-31, por ejemplo, no traen ninguna en el archivo anual. Para ver qué días cambiaron, cambia el `SELECT` final por `SELECT v.dia, count(*) AS detecciones ... GROUP BY v.dia ORDER BY v.dia`.
 
 ## 7. Si algo falla
 
 - **`FIRMS disponibilidad: HTTP 403` (u otro error HTTP) al arrancar**: FIRMS rechazó el pedido; lo habitual es la clave. Vuelve a ejecutar y, si persiste, avisa al coordinador para revisar el secreto. No lo compruebes imprimiéndolo.
 - **`FIRMS no tiene cobertura para YYYY-MM-DD`**: el rango pide un día que ni NRT ni SP cubren, por ejemplo un `start_date` muy antiguo. Usa un `start_date` posterior.
-- **`FIRMS detecciones (...): respuesta inesperada` o `open-meteo: ...`**: la API contestó mal. No se escribió ningún archivo ni registro; vuelve a ejecutar y la corrida retoma donde quedó.
-- **`peticiones 0` y nada cambia**: revisa los widgets. Con `start_date` posterior a `end_date` no se pide nada; en clima, un tramo ya descargado con antigüedad tampoco.
+- **`FIRMS archivo anual YYYY: respuesta inesperada`, `sin detecciones` o `fechas fuera del año`**: el archivo anual del país vino mal; la corrida no escribe nada de ese año. Avísale al coordinador.
+- **`FIRMS detecciones (...): respuesta inesperada` o `open-meteo: ...`**: la API contestó mal. El tramo de ese mes no se escribe ni se registra; vuelve a ejecutar y la corrida retoma donde quedó.
+- **`extracciones nuevas 0` y nada cambia**: revisa los widgets. Con `start_date` posterior a `end_date` no se pide nada; en clima, un tramo ya descargado con antigüedad tampoco.
 - **Error al leer la fecha del widget**: el formato es `YYYY-MM-DD`, sin hora.
 - **`ModuleNotFoundError` (yaml, pandas, shapely)**: falta el Environment del paso 1.4 (versión 4 y el `requirements.txt`).
 - **El notebook falla al arrancar buscando el repo**: se ejecutó fuera de la carpeta Git (paso 1.6).
-- **Errores de red**: el cliente reintenta solo hasta 4 veces antes de fallar; si aun así falla, ejecuta de nuevo. Los días ya descargados no se vuelven a pedir.
+- **Errores de red**: el cliente reintenta solo hasta 4 veces antes de fallar; si aun así falla, ejecuta de nuevo. Lo ya descargado no se vuelve a pedir.
