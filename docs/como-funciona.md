@@ -91,7 +91,7 @@ Los tickets viven en `.scratch/wildfire-pipeline/issues/`.
 | 12 | Dashboard: mapa, clima y notas | Pendiente |
 | 13 | README del proyecto | Pendiente |
 
-Cuatro aclaraciones. Primera: el clima ya está completo en bronze — 19 puntos por 731 días, del 1 de enero de 2025 al 1 de enero de 2027, sin huecos; solo los últimos 5 días llegan vacíos, porque ERA5 tarda unos 5 en publicar —. Segunda: las detecciones siguen siendo una muestra de días cargados a mano; su carga completa es el ticket 09. Tercera: el clima va por su propia rama, independiente de las detecciones; si falla, gold se actualiza igual con lo que haya. Cuarta: el job diario (ticket 10) correrá todo el pipeline solo, cada día a las 09:00 de Chile, con reintentos y un email si falla.
+Cuatro aclaraciones. Primera: el clima ya está completo en bronze — 19 puntos por 731 días, del 1 de enero de 2025 al 1 de enero de 2027, sin huecos; solo los últimos 5 días llegan vacíos, porque ERA5 tarda unos 5 en publicar —. Segunda: las detecciones ya están completas en bronze — 76.863 filas, del 1 de enero de 2025 al 2 de enero de 2027, en 14 archivos de la primera corrida: 2025 bajado del archivo anual de la NASA y desde 2026 de la API, con SP hasta el 30 de septiembre de 2026 y NRT después —; lo que queda del ticket 09 es llevarlas hasta gold y compararlas con la versión anterior. Tercera: el clima va por su propia rama, independiente de las detecciones; si falla, gold se actualiza igual con lo que haya. Cuarta: el job diario (ticket 10) correrá todo el pipeline solo, cada día a las 09:00 de Chile, con reintentos y un email si falla.
 
 ## 5. Para qué existe cada tabla
 
@@ -170,23 +170,17 @@ Terminado el tramo, Python escribe una línea en `landing/extractions/<AAAA>/<MM
 
 El notebook de carga ejecuta una carga por tabla: crea la tabla si no existe y `COPY INTO` copia a `bronze.detections` los archivos de landing que aún no conoce, añadiendo a cada fila `ingested_at` y `source_file`. Nada más: ni limpieza ni cálculos. La detección entra como texto, igual que venía.
 
-### Por qué está tres veces
+### Por qué hay días repetidos
 
-El 2 de enero de 2027, entre las 02:29 y las 02:36 UTC, la carga se ejecutó tres veces. La primera se lanzó con `start_date` en el 25 de diciembre y llegó hasta el 1 de enero, el último día con datos. En aquel momento Python guardaba una extracción por petición, así que, como FIRMS entrega como máximo 5 días por pedido, hizo dos peticiones, del 25 al 29 de diciembre y del 30 de diciembre al 1 de enero. Nuestra detección vino en la primera de las dos. Las corridas 2 y 3 no repitieron todo el tramo: pidieron solo los últimos 5 días disponibles, del 28 de diciembre al 1 de enero. El 28 de diciembre cae en tres descargas — la primera petición de la corrida 1 y las de las corridas 2 y 3 —, así que la misma detección viajó en tres archivos. Con la agrupación mensual actual, la corrida 1 habría dejado un archivo de diciembre (25 al 31) y otro de enero (día 1); la tabla conserva las cifras por petición de aquella carga. De la corrida 1 se muestra aquí solo la petición que la trajo:
+La detección del 28 de diciembre está una sola vez en bronze: en el archivo NRT que cubre del 1 al 31 de diciembre de 2026, descargado a las 03:52:59 UTC del 2 de enero de 2027 en la corrida que cargó los dos años completos. Esa corrida dejó un archivo por mes desde 2026 y el archivo anual de 2025.
 
-| Corrida | Fechas pedidas | Filas | Pedida a (UTC) | Cargada a bronze (UTC) |
-|---|---|---|---|---|
-| 1 | 2026-12-25 → 2026-12-29 | 381 | 02:29:25 | 02:29:30 |
-| 2 | 2026-12-28 → 2027-01-01 | 603 | 02:30:20 | 02:30:23 |
-| 3 | 2026-12-28 → 2027-01-01 | 603 | 02:36:36 | 02:36:40 |
+Otros días sí están dos veces: cada corrida vuelve a pedir los últimos 5 días disponibles y cada descarga es un archivo nuevo. La segunda corrida pidió del 29 de diciembre al 2 de enero, así que el 29, el 30 y el 31 de diciembre están en dos archivos — el de diciembre de la primera corrida y el del tramo recargado — y al 1 y 2 de enero les pasa lo mismo. No es un error: bronze es la memoria de todo lo que trajo cada descarga y no elige.
 
-Hoy la detección es tres filas de bronze, idénticas salvo en `source_file` e `ingested_at`. No es un error: bronze es la memoria de todo lo que trajo cada descarga y no elige.
-
-Aquí se ve para qué existe el registro. Las tres filas tienen su hora de carga, pero varios archivos pueden cargarse en un mismo `COPY INTO`, así que esa hora no ordena las descargas. El registro sí: cada archivo tiene su `extracted_at`, el momento del pedido. Cuando un día llega varias veces, el registro dice cuál versión es la última.
+Aquí se ve para qué existe el registro. Las filas tienen su hora de carga, pero varios archivos pueden cargarse en un mismo `COPY INTO`, así que esa hora no ordena las descargas. El registro sí: cada archivo tiene su `extracted_at`, el momento del pedido. Cuando un día llega varias veces, el registro dice cuál versión es la última.
 
 ### Qué le pasará en silver (aún no existe)
 
-Silver construirá una fila por detección vigente. Para el 28 de diciembre de 2026 solo hay NRT (la SP tarda meses), así que, de las extracciones que cubren el día completo, elegirá la más reciente: la tercera, pedida a las 02:36. De las tres copias de bronze sobrevive una; las otras dos no se borran, solo no se eligen.
+Silver construirá una fila por detección vigente. Para el 28 de diciembre de 2026 solo hay NRT (la SP tarda meses) y una sola extracción: el archivo de diciembre. Para un día repetido, como el 29 de diciembre, de las extracciones que cubren el día completo elegirá la más reciente; la copia anterior no se borra, solo no se elige.
 
 A esta detección le pasará lo siguiente: las columnas que lo necesiten cambiarán de tipo (la latitud dejará de ser texto); su confianza es alta, así que no se descarta; cae dentro de una división de Chile, así que tampoco (el rectángulo de descarga es más ancho que el país, y lo que cae en mar o en un vecino se descarta); y silver le asignará su división, `CL-LI`. Como viene de NRT, será provisional. ¿Es una fuente estática? Aún no se sabe: silver marcará las celdas de 0,01° que tengan alguna detección SP de tipo 1 o 2 (volcán activo u otra fuente estática), y este punto todavía no tiene SP. Si resultara estática, quedará marcada, no borrada.
 
@@ -206,7 +200,7 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 **Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de que ese día termine en UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto. Esos días siempre se piden a la API, aunque el año se haya bajado completo del archivo anual.
 
-**El clima vuelve a pedir los últimos 14 días.** La base del clima, ERA5, publica con unos 5 días de retraso, así que los días más recientes llegan vacíos. Por eso el clima no cuenta como cargado hasta que una descarga lo trae con 14 días de antigüedad: hasta entonces se vuelve a pedir, y cuando ERA5 publica, la corrida siguiente trae los valores. Después ya no se pide más, aunque siga vacío: un vacío que a los 14 días sigue ahí es permanente, y volver a pedirlo no traería nada. Y es barato: la carga completa de dos años fueron 9 peticiones, porque cada una trae los 19 puntos juntos, y la corrida siguiente pidió solo 1.
+**El clima vuelve a pedir los últimos 14 días.** La base del clima, ERA5, publica con unos 5 días de retraso, así que los días más recientes llegan vacíos. Por eso el clima no cuenta como cargado hasta que una descarga lo trae con 14 días de antigüedad: hasta entonces se vuelve a pedir, y cuando ERA5 publica, la corrida siguiente trae los valores. Después ya no se pide más, aunque siga vacío: un vacío que a los 14 días sigue ahí es permanente, y volver a pedirlo no traería nada. Y es barato: la carga completa de dos años fueron 8 extracciones, porque cada una trae los 19 puntos juntos, y una corrida nueva pide solo 1.
 
 **Los números se guardan como texto.** Igual que las detecciones: lo que entrega la API se guarda tal cual, como texto, y la conversión a números la hará silver. La razón práctica: con los números como texto, el tipo de cada columna es siempre el mismo; guardados como números, una descarga con solo nulos en una variable podría dejar esa columna sin tipo.
 
@@ -238,7 +232,7 @@ ORDER BY extracted_at;
 ```
 
 ```sql
--- Las tres copias de la detección del recorrido
+-- La detección del recorrido y su archivo en bronze
 SELECT source_file, ingested_at
 FROM latam_wildfire.bronze.detections
 WHERE acq_date = '2026-12-28' AND acq_time = '1753'
