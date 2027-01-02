@@ -26,7 +26,7 @@ graph TD
 ```
 
 - **Detección**: un píxel en el que el satélite vio una anomalía térmica en un momento dado. Es la unidad de todo lo que se cuenta.
-- **Extracción**: una descarga hecha a la NASA: qué producto, qué fechas, cuántas filas trajo y a qué archivo fue a parar. Es el recibo de cada pedido.
+- **Extracción**: una descarga hecha a una API: las detecciones a la NASA, el clima a Open-Meteo. Qué producto y qué fechas pidió, cuántas filas trajo y a qué archivo fue a parar. Es el recibo de cada pedido.
 - **División**: la primera división administrativa del país. En Chile son 16: `CL-RM` (Santiago), `CL-LI` (O'Higgins), etc. Cada detección cae en una división o fuera de todas; lo de fuera se descarta.
 - **Punto climático**: una ubicación fija dentro de una división donde se mide el clima. Una división extensa tiene varios; en Chile son 19 en total.
 - **Contexto climático**: el clima de una división en un día. Se muestra junto a las detecciones como acompañante, nunca como causa.
@@ -43,19 +43,19 @@ Python solo descarga y escribe archivos. SQL hace todo lo demás.
 graph LR
     subgraph hecho["Ya construido"]
         firms["NASA FIRMS (detecciones)"]
+        om["Open-Meteo (clima)"]
         ref["Divisiones (referencia del repo)"]
         land["Landing: JSON en un volume"]
         bronze["Bronze: tal cual, más ingested_at y source_file"]
     end
     subgraph falta["Pendiente"]
-        om["Open-Meteo (clima)"]
         silver["Silver: limpia y asigna división"]
         gold["Gold: una fila por día y división"]
         dash["Dashboard"]
     end
     firms -->|"Python descarga"| land
+    om -->|"Python descarga"| land
     ref -->|"Python escribe"| land
-    om -.->|"Python descargará"| land
     land -->|"COPY INTO"| bronze
     bronze -.->|"MERGE"| silver
     silver -.->|"CREATE OR REPLACE"| gold
@@ -67,7 +67,7 @@ graph LR
 - **Silver** (pendiente) limpiará y ubicará: elegirá la versión buena de cada día y asignará la división. Se construirá con `MERGE`, la orden que inserta lo nuevo, actualiza lo que cambió y borra lo que dejó de valer.
 - **Gold** (pendiente) agregará: una sola tabla ancha, una fila por día y división, rehecha completa cada vez.
 
-Cada descarga deja su línea en el registro de extracciones; el archivo de detecciones solo se escribe si la respuesta trajo filas. La referencia de divisiones sigue el mismo camino, pero no viene de una API: Python la transforma en una línea JSON por división, con sus puntos climáticos, y la escribe en landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
+Cada descarga —detecciones o clima— deja su línea en el registro de extracciones; el archivo de datos solo se escribe si la respuesta trajo filas. La referencia de divisiones sigue el mismo camino, pero no viene de una API: Python la transforma en una línea JSON por división, con sus puntos climáticos, y la escribe en landing. La clave de FIRMS vive en un secreto de Databricks; no aparece en el repo ni en los logs.
 
 ## 4. Qué está hecho y qué falta
 
@@ -78,7 +78,7 @@ Los tickets viven en `.scratch/wildfire-pipeline/issues/`.
 | 01 | Un solo entorno: catálogo `latam_wildfire`, solo Chile | Hecho |
 | 02 | Divisiones y puntos climáticos hasta bronze | Hecho |
 | 03 | Detecciones y registro de extracciones hasta bronze | Hecho |
-| 06 | Clima hasta bronze | En curso |
+| 06 | Clima hasta bronze | Hecho |
 | 04 | Detecciones limpias en silver | Pendiente |
 | 05 | Tabla diaria en gold | Pendiente |
 | 07 | Clima en silver y en la tabla ancha | Pendiente |
@@ -89,11 +89,11 @@ Los tickets viven en `.scratch/wildfire-pipeline/issues/`.
 | 12 | Dashboard: mapa, clima y notas | Pendiente |
 | 13 | README del proyecto | Pendiente |
 
-Tres aclaraciones. Primera: bronze todavía no tiene los años completos; solo días de prueba cargados a mano. La carga completa es el ticket 09. Segunda: el clima va por su propia rama, independiente de las detecciones; si falla, gold se actualiza igual con lo que haya. Tercera: el job diario (ticket 10) correrá todo el pipeline solo, cada día a las 09:00 de Chile, con reintentos y un email si falla.
+Cuatro aclaraciones. Primera: el clima ya está completo en bronze — 19 puntos por 731 días, del 1 de enero de 2025 al 1 de enero de 2027, sin huecos; solo los últimos 5 días llegan vacíos, porque ERA5 tarda unos 5 en publicar —. Segunda: las detecciones siguen siendo una muestra de días cargados a mano; su carga completa es el ticket 09. Tercera: el clima va por su propia rama, independiente de las detecciones; si falla, gold se actualiza igual con lo que haya. Cuarta: el job diario (ticket 10) correrá todo el pipeline solo, cada día a las 09:00 de Chile, con reintentos y un email si falla.
 
 ## 5. Para qué existe cada tabla
 
-Tres existen hoy. Las demás están en el plan.
+Cuatro existen hoy. Las demás están en el plan.
 
 ### `bronze.detections` — la memoria de las descargas
 
@@ -106,7 +106,7 @@ Tres existen hoy. Las demás están en el plan.
 
 - **Qué guarda**: una fila por descarga: fuente, producto, fechas pedidas, cuántas filas trajo, a qué archivo y cuándo (`extracted_at`), más `ingested_at` y `source_file`.
 - **De dónde sale**: la escribe Python al terminar cada descarga, en `landing/extractions`; su propio `COPY INTO` la sube a bronze.
-- **Quién la usa**: Python relee estos registros (los archivos de landing, no la tabla) para calcular qué días faltan y no repetir descargas. Silver los usará para elegir la versión más reciente de cada día y para ignorar descargas incompletas: un archivo de detecciones sin registro es una descarga que no terminó. Los controles de calidad (ticket 08) comprobarán que silver coincida con las extracciones vigentes.
+- **Quién la usa**: Python relee estos registros (los archivos de landing, no la tabla) para calcular qué días faltan y no repetir descargas, tanto de detecciones como de clima. Silver los usará para elegir la versión más reciente de cada día y para ignorar descargas incompletas: un archivo de detecciones sin registro es una descarga que no terminó. Los controles de calidad (ticket 08) comprobarán que silver coincida con las extracciones vigentes.
 - **Qué se rompería sin ella**: un día sin detecciones sería indistinguible de un día que nunca se pidió, no se sabría qué falta pedir, y con varias descargas de un mismo día no habría forma de saber cuál es la última. No guarda datos del proyecto: guarda la historia de las descargas, y sin esa historia el resto no se puede interpretar.
 
 ### `bronze.divisions` — el mapa de Chile
@@ -116,10 +116,19 @@ Tres existen hoy. Las demás están en el plan.
 - **Quién la usa**: silver (pendiente) para ubicar cada detección en su división con `st_contains`, la función SQL que prueba si un punto cae dentro de un polígono. Gold, para el nombre y la superficie: el ranking por densidad divide por ella. El clima (ticket 06), para saber en qué puntos medir.
 - **Qué se rompería sin ella**: las detecciones serían puntos sueltos. Sin división no hay ranking, ni densidad, ni avance por división, ni clima por división.
 
+### `bronze.weather` — el clima, tal cual llegó
+
+- **Qué guarda**: una fila por punto climático en cada descarga, no un día por fila: el identificador del punto y la respuesta de Open-Meteo, con sus números como texto. El clima de los días pedidos viene en listas, una por variable, en el orden de `daily.time`; abrirlas en una fila por día será trabajo de silver. Más `ingested_at` y `source_file`.
+- **De dónde sale**: Python pide a Open-Meteo el clima diario de los 19 puntos — una sola petición para todos, en tramos de hasta 92 días — y escribe una línea JSON por punto en `landing/weather`; su propio `COPY INTO` la sube a bronze.
+- **Quién la usa**: hoy, consultas de control. Silver (ticket 07, pendiente) hará de aquí una fila por punto y día, con la extracción más reciente; gold promediará entre los puntos de cada división.
+- **Qué se rompería sin ella**: no habría contexto climático. El dashboard saldría sin clima, y rehacerlo exigiría repetir el backfill completo, unas 1.000 llamadas.
+
+Las siete variables, en palabras comunes: la temperatura máxima del día, la lluvia caída, el viento máximo, la ráfaga máxima, la evaporación (el agua que el suelo y las plantas pierden al aire), la humedad mínima y el momento más seco del aire (déficit de presión de vapor). Todas por día UTC.
+
 ### Las que vienen
 
 - `silver.fire_detections` (ticket 04): una fila por detección vigente, con su división, sin confianza baja, sin duplicados, sin lo de fuera de Chile, y con las fuentes estáticas marcadas. El mapa del dashboard la usará, porque necesita cada punto.
-- `silver.weather_daily` (ticket 07): una fila por punto climático y día.
+- `silver.weather_daily` (ticket 07): una fila por punto climático y día, tomada de la extracción más reciente.
 - `gold.wildfire_daily` (ticket 05): una fila por día y división, incluidos los días con cero detecciones: conteo, nocturnas, FRP (la potencia radiativa del fuego, su intensidad) total y máxima, clima promediado y marca de provisional. De aquí saldrán el avance y los rankings.
 
 ## 6. El recorrido de una detección real
@@ -193,7 +202,11 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 **Los últimos 5 días se vuelven a pedir.** Lo reciente es lo que más cambia: NRT sale casi en tiempo real y SP llega meses después, y mientras tanto un día puede recibir detecciones que faltaban. Volver a pedir es barato: cada pedido crea un archivo nuevo, `COPY INTO` no duplica y silver se queda con la última versión. De hecho, un día pedido antes de que ese día termine en UTC ni siquiera cuenta como cargado, porque pudo quedar incompleto.
 
-**Primero los datos, después el registro.** El registro es el comprobante de una descarga terminada. Si se escribiera primero y la corrida se interrumpiera, quedaría un registro apuntando a datos que no existen. Como está hecho, una interrupción deja a lo sumo un archivo de detecciones sin registro: eso marca la descarga como incompleta, silver la ignorará y el día se volverá a pedir.
+**El clima vuelve a pedir los últimos 14 días.** La base del clima, ERA5, publica con unos 5 días de retraso, así que los días más recientes llegan vacíos. Por eso el clima no cuenta como cargado hasta que una descarga lo trae con 14 días de antigüedad: hasta entonces se vuelve a pedir, y cuando ERA5 publica, la corrida siguiente trae los valores. Después ya no se pide más, aunque siga vacío: un vacío que a los 14 días sigue ahí es permanente, y volver a pedirlo no traería nada. Y es barato: la carga completa de dos años fueron 9 peticiones, porque cada una trae los 19 puntos juntos, y la corrida siguiente pidió solo 1.
+
+**Los números se guardan como texto.** Igual que las detecciones: lo que entrega la API se guarda tal cual, como texto, y la conversión a números la hará silver. La razón práctica: con los números como texto, el tipo de cada columna es siempre el mismo; guardados como números, una descarga con solo nulos en una variable podría dejar esa columna sin tipo.
+
+**Primero los datos, después el registro.** El registro es el comprobante de una descarga terminada. Si se escribiera primero y la corrida se interrumpiera, quedaría un registro apuntando a datos que no existen. Como está hecho, una interrupción deja a lo sumo un archivo de datos sin registro: eso marca la descarga como incompleta, silver la ignorará y el día se volverá a pedir.
 
 **Repetir un paso no duplica.** La descarga crea archivos nuevos (landing crece, a propósito); `COPY INTO` salta lo ya cargado; `MERGE` empareja por clave y actualiza en vez de insertar otra vez; `CREATE OR REPLACE` rehace gold completa. Y cada sentencia SQL se aplica entera o no se aplica. Repetir cualquier paso deja todo igual: por eso una corrida interrumpida se puede retomar sin miedo.
 
@@ -205,11 +218,11 @@ Sobre esa tabla se calculará el avance: las detecciones de 2026 hasta el 28 de 
 
 Dónde está todo:
 
-- Catálogo `latam_wildfire`. En el esquema `bronze`: `detections`, `extractions` y `divisions`. Los esquemas `silver` y `gold` ya existen, sin tablas.
-- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con carpetas `detections/`, `extractions/` y `divisions/`.
+- Catálogo `latam_wildfire`. En el esquema `bronze`: `detections`, `extractions`, `divisions` y `weather`. Los esquemas `silver` y `gold` ya existen, sin tablas.
+- Volume de landing: `/Volumes/latam_wildfire/bronze/landing`, con carpetas `detections/`, `extractions/`, `divisions/` y `weather/`.
 - Las cargas se ejecutan con los notebooks de `notebooks/01_bronze/`.
 
-Cuatro consultas útiles sobre bronze. Recuerda que los valores llegan como texto: se comparan con comillas.
+Cuatro consultas útiles sobre detecciones y divisiones. Recuerda que los valores llegan como texto: se comparan con comillas.
 
 ```sql
 -- Qué se ha descargado (el registro de extracciones)
@@ -242,3 +255,22 @@ ORDER BY division_id;
 ```
 
 Si algún día conviven dos versiones de la referencia de divisiones, quédate con el `source_file` del `ingested_at` más reciente: el nombre del archivo es un hash del contenido, no una fecha.
+
+Y dos sobre el clima. La primera despliega las listas de `daily` en filas normales, una por punto y día. Un punto y día puede salir repetido, porque cada descarga crea su archivo y bronze los guarda todos: la misma razón que las detecciones, y también la resolverá silver con la extracción más reciente.
+
+```sql
+-- El clima como tabla normal: una fila por punto y día
+SELECT w.point_id, x.dia, x.temp_max, x.lluvia, x.viento_max
+FROM latam_wildfire.bronze.weather w
+LATERAL VIEW inline(arrays_zip(w.daily.time, w.daily.temperature_2m_max, w.daily.precipitation_sum, w.daily.wind_speed_10m_max)) x AS dia, temp_max, lluvia, viento_max
+WHERE w.point_id = 'CL-RM-01'
+ORDER BY x.dia DESC;
+```
+
+```sql
+-- Qué clima se ha descargado
+SELECT start_date, end_date, row_count, extracted_at
+FROM latam_wildfire.bronze.extractions
+WHERE source = 'open_meteo'
+ORDER BY extracted_at;
+```
