@@ -46,11 +46,11 @@ APIs ─Python→ landing (JSON) ─COPY INTO→ bronze ─MERGE→ silver ─CT
 ### Landing
 
 - Python solo llama a las APIs y escribe archivos JSON en un volume. No limpia ni calcula.
-- **FIRMS:** una línea por detección. La API entrega CSV; se pasa a JSON con los valores como texto, sin cambiarlos.
+- **FIRMS:** una línea por detección. FIRMS entrega CSV; se pasa a JSON con los valores como texto, sin cambiarlos. Un año completo se descarga del archivo anual por país de la NASA (SP definitivo, recortado al país, sin clave) cuando el año está completo dentro del pedido, ningún día suyo está cargado (ni SP ni NRT) y la disponibilidad SP cubre el año: deja una extracción `VIIRS_NOAA20_SP` del 1 de enero al 31 de diciembre. Si el archivo anual da 404 se piden esos días a la API; otro error, encabezado distinto, archivo vacío o fechas fuera del año fallan sin escribir ni registrar nada. Los días de la API se juntan en memoria y se guarda una sola extracción (un archivo de datos y un registro) por tramo continuo de días del mismo producto y mismo mes calendario. Cada petición pide hasta 5 días y ninguna cruza de mes; SP y NRT nunca comparten archivo; días no contiguos del mismo mes van en extracciones separadas. Un tramo se escribe solo cuando todas sus peticiones terminaron bien y cada mes se guarda al completarse. Los `reload_days` más recientes de `end` siempre se piden a la API. El país del archivo anual sale de `config/pipeline.yml` (`firms_country`).
 - **Open-Meteo:** una línea por punto climático, con la respuesta original más el identificador del punto. Las siete variables se piden ya calculadas por día.
-- **Registro de extracciones:** al terminar cada descarga se escribe una línea con fuente, producto, fechas, cantidad de filas y archivo. Permite distinguir un día vacío de uno no descargado y saber qué falta pedir.
+- **Registro de extracciones:** al terminar cada extracción se escribe una línea con fuente, producto, fechas del tramo, cantidad total de filas y archivo. Permite distinguir un día vacío de uno no descargado y saber qué falta pedir.
 - **Divisiones:** la referencia geográfica versionada en el repo, con sus puntos climáticos, también pasa por landing.
-- **Orden:** detecciones, clima y registros de extracciones se guardan en `<tabla>/<AAAA>/<MM>/` según el año y mes de la fecha `start` de la petición; un tramo que cruza de mes queda en el mes en que empieza. `divisions` queda plano.
+- **Orden:** detecciones, clima y registros de extracciones se guardan en `<tabla>/<AAAA>/<MM>/` según el año y mes de la fecha `start` de la extracción. En detecciones cada tramo de la API cae en un solo mes y el archivo anual empieza en enero de su año; en clima un tramo que cruza de mes queda en el mes en que empieza. `divisions` queda plano.
 - Los archivos no se sobrescriben. Una recarga crea otro archivo.
 
 ### Bronze
@@ -87,7 +87,7 @@ APIs ─Python→ landing (JSON) ─COPY INTO→ bronze ─MERGE→ silver ─CT
 ## Testing Decisions
 
 - Un buen test comprueba resultados observables, no la implementación.
-- **Python:** pytest sin red, con respuestas simuladas: archivos escritos, días pendientes, errores y clave nunca expuesta.
+- **Python:** pytest sin red, con respuestas simuladas: archivos escritos, días pendientes, archivo anual, agrupación mensual, errores y clave nunca expuesta.
 - **SQL:** se prueba en Databricks, porque Spark local no reproduce `COPY INTO` ni todas las funciones usadas. Incluye repetir cada paso y comprobar que nada cambia. El CI solo cubre Python.
 - **Comparación con la versión anterior:** para 2025-2026 dio 18.051 y 19.651 detecciones no estáticas. Toda diferencia debe explicarse antes de borrar `latam_wildfire_chile`.
 
