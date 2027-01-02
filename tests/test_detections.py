@@ -177,6 +177,7 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
                 "product": PRODUCT_SP,
                 "start_date": "2025-01-01",
                 "end_date": "2025-01-02",
+                "extracted_at": "2025-01-03T12:00:00+00:00",
             }
         )
         + "\n",
@@ -189,6 +190,7 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
                 "product": PRODUCT_SP,
                 "start_date": "2025-01-03",
                 "end_date": "2025-01-03",
+                "extracted_at": "2025-01-04T12:00:00+00:00",
             }
         )
         + "\n",
@@ -199,6 +201,52 @@ def test_loaded_days_reads_firms_records_and_ignores_others(tmp_path):
         (date(2025, 1, 1), PRODUCT_SP),
         (date(2025, 1, 2), PRODUCT_SP),
     }
+
+
+def test_incomplete_extraction_day_is_requested_again(monkeypatch, tmp_path):
+    landing = tmp_path / "landing"
+    extractions = landing / "extractions"
+    extractions.mkdir(parents=True)
+    (extractions / "firms.json").write_text(
+        json.dumps(
+            {
+                "source": "firms",
+                "product": PRODUCT_SP,
+                "start_date": "2025-01-01",
+                "end_date": "2025-01-05",
+                "row_count": 10,
+                "file": "/landing/detections/firms.json",
+                "extracted_at": "2025-01-03T12:00:00+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    body = _csv(SP_COLUMNS, [SP_ROW])
+    calls: list[str] = []
+    monkeypatch.setattr(
+        requests,
+        "get",
+        _fake_get(
+            calls,
+            [_response(body)],
+            availability=_availability(sp_end="2025-01-05"),
+        ),
+    )
+
+    assert loaded_days(landing) == {
+        (date(2025, 1, 1), PRODUCT_SP),
+        (date(2025, 1, 2), PRODUCT_SP),
+    }
+    paths = download_detections(
+        SECRET, BBOX, date(2025, 1, 1), date(2025, 1, 5), 0, landing
+    )
+
+    assert len(paths) == 1
+    record = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert record["start_date"] == "2025-01-03"
+    assert record["end_date"] == "2025-01-05"
+    assert _area_calls(calls)[0].endswith("/3/2025-01-03")
 
 
 def test_abandoned_temporary_file_is_ignored(monkeypatch, tmp_path):

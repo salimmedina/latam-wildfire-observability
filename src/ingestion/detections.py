@@ -15,7 +15,7 @@ from src.utils.landing import write_json_lines
 
 
 def loaded_days(landing: str | Path) -> set[tuple[date, str]]:
-    """Días y productos con registro de FIRMS en ``<landing>/extractions``."""
+    """Días completos y productos con registro de FIRMS en ``<landing>/extractions``."""
     extractions = Path(landing) / "extractions"
     if not extractions.is_dir():
         return set()
@@ -28,8 +28,15 @@ def loaded_days(landing: str | Path) -> set[tuple[date, str]]:
             if record.get("source") != "firms":
                 continue
             product = record["product"]
+            extracted_at = datetime.fromisoformat(record["extracted_at"])
+            if extracted_at.tzinfo is None:
+                extracted_at = extracted_at.replace(tzinfo=timezone.utc)
+            extracted_date = extracted_at.astimezone(timezone.utc).date()
             day = date.fromisoformat(record["start_date"])
-            end = date.fromisoformat(record["end_date"])
+            end = min(
+                date.fromisoformat(record["end_date"]),
+                extracted_date - timedelta(days=1),
+            )
             while day <= end:
                 loaded.add((day, product))
                 day += timedelta(days=1)
