@@ -25,11 +25,16 @@ def date_chunks(start: date, end: date, size: int) -> list[tuple[date, date]]:
     return chunks
 
 
+def sql_statements(path: str, **values: str) -> list[str]:
+    """Sentencias de un archivo SQL del repo, con cada ``${nombre}`` ya sustituido."""
+    text = (ROOT / path).read_text()
+    for name, value in values.items():
+        text = text.replace("${" + name + "}", value)
+    # Solo separa en los ";" de fin de línea: los comentarios pueden contener otros.
+    return [s.strip() for s in re.split(r";\s*$", text, flags=re.M) if s.strip()]
+
+
 def ddl_statements(catalog: str) -> list[str]:
     """Sentencias de sql/ddl en orden, con el catálogo ya sustituido."""
-    statements = []
-    for path in sorted((ROOT / "sql" / "ddl").glob("*.sql")):
-        text = path.read_text().replace("${catalog}", catalog)
-        # Solo separa en los ";" de fin de línea: los comentarios pueden contener otros.
-        statements += [s.strip() for s in re.split(r";\s*$", text, flags=re.M) if s.strip()]
-    return statements
+    paths = sorted((ROOT / "sql" / "ddl").glob("*.sql"))
+    return [s for path in paths for s in sql_statements(str(path.relative_to(ROOT)), catalog=catalog)]
