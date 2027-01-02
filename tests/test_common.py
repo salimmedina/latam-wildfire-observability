@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from src.utils.common import date_chunks, ddl_statements, load_config
+from src.utils.common import date_chunks, ddl_statements, load_config, sql_statements
 
 
 def test_config_covers_only_chile():
@@ -23,6 +23,17 @@ def test_ddl_only_creates_the_containers_and_can_be_repeated():
         "CREATE SCHEMA IF NOT EXISTS mi_catalogo.gold",
         "CREATE VOLUME IF NOT EXISTS mi_catalogo.bronze.landing",
     ]
+
+
+def test_sql_statements_renders_load_table_template():
+    statements = sql_statements(
+        "sql/bronze/load_table.sql", catalog="mi_catalogo", table="divisions"
+    )
+    assert len(statements) == 2
+    assert all("${" not in statement for statement in statements)
+    assert "CREATE TABLE IF NOT EXISTS mi_catalogo.bronze.divisions" in statements[0]
+    assert "COPY INTO mi_catalogo.bronze.divisions" in statements[1]
+    assert "/Volumes/mi_catalogo/bronze/landing/divisions" in statements[1]
 
 
 def test_date_chunks_cover_the_range_without_overlap():
