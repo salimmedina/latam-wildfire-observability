@@ -5,7 +5,7 @@ import pytest
 from src.utils.common import date_chunks, ddl_statements, load_config
 
 
-def test_config_is_unique_and_covers_only_chile():
+def test_config_covers_only_chile():
     config = load_config()
     assert config["catalog"] == "latam_wildfire"
     assert config["countries"] == ["CHL"]
